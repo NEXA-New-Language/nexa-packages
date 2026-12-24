@@ -1,0 +1,319 @@
+// geometry — 2D geometry for NEXA, in pure NEXA: points, rectangles,
+// circles, distances, containment, and overlap tests.
+//
+// Every public action is prefixed with `geo_` because imported action
+// names share one global namespace in NEXA. The struct names GeoPoint,
+// GeoRect, and GeoCircle are taken by this package: do not declare your
+// own structs with those names in a program that imports geometry.
+//
+// Coordinates are Float fields. Structs alias like arrays: `let b = a`
+// shares the same block, and writing b.x changes a.x. Every operation
+// below returns a NEW struct and never mutates its inputs, so aliasing
+// only matters if you mutate fields yourself.
+//
+// NEXA has no Int -> Float conversion, so coordinates must be Float
+// literals: geo_point(3.0, 4.0), not geo_point(3, 4).
+//
+// Conventions (fixed by the tests):
+// - A GeoRect's x, y is one corner and w, h extend from it. Negative
+//   w / h are normalized: geo_rect(10.0, 10.0, -4.0, -2.0) is the same
+//   region as geo_rect(6.0, 8.0, 4.0, 2.0). Area and perimeter are
+//   therefore never negative.
+// - A GeoCircle's radius is used as its absolute value, so r = -2.0
+//   behaves exactly like r = 2.0 everywhere, circumference included.
+// - Boundaries count as inside / overlapping: a point on an edge is in
+//   the rect, two rects that only touch along an edge overlap, two
+//   circles that only touch overlap. (Their intersection AREA is still
+//   0.0 — touching has no area.)
+// - geo_lerp_point does not clamp t (same as vec2_lerp in the vec
+//   package); t outside [0, 1] extrapolates.
+
+struct GeoPoint { x: Float, y: Float }
+struct GeoRect { x: Float, y: Float, w: Float, h: Float }
+struct GeoCircle { cx: Float, cy: Float, r: Float }
+
+// --- Helpers ---
+
+// Absolute value of a Float.
+action geo_abs(x) {
+    var v = x + 0.0
+    if v < 0.0 {
+        return 0.0 - v
+    }
+    return v
+}
+
+// Smaller of two Floats.
+action geo_min(a, b) {
+    var x = a + 0.0
+    var y = b + 0.0
+    if x < y {
+        return x
+    }
+    return y
+}
+
+// Larger of two Floats.
+action geo_max(a, b) {
+    var x = a + 0.0
+    var y = b + 0.0
+    if x > y {
+        return x
+    }
+    return y
+}
+
+// Square root by Newton iteration, about 1e-14 relative accuracy.
+// Negative input fails an assert. (Same implementation as vec_sqrt in
+// the vec package, duplicated so geometry has no dependencies.)
+action geo_sqrt(x) {
+    var v = x + 0.0
+    assert(v >= 0.0)
+    if v == 0.0 {
+        return 0.0
+    }
+    var guess = 1.0
+    if v > 1.0 {
+        guess = v
+    }
+    var done = false
+    var steps = 0
+    while !done {
+        var next = (guess + v / guess) / 2.0
+        var diff = geo_abs(next - guess)
+        guess = next
+        steps = steps + 1
+        if diff <= guess * 0.00000000000001 {
+            done = true
+        }
+        if steps >= 2000 {
+            done = true
+        }
+    }
+    return guess
+}
+
+// Pi, to Float precision.
+action geo_pi() {
+    return 3.141592653589793
+}
+
+// --- Constructors ---
+
+action geo_point(x, y) {
+    return GeoPoint { x: x + 0.0, y: y + 0.0 }
+}
+
+action geo_rect(x, y, w, h) {
+    return GeoRect { x: x + 0.0, y: y + 0.0, w: w + 0.0, h: h + 0.0 }
+}
+
+action geo_circle(cx, cy, r) {
+    return GeoCircle { cx: cx + 0.0, cy: cy + 0.0, r: r + 0.0 }
+}
+
+// --- Points ---
+
+// Squared Euclidean distance. Cheaper than geo_distance (no sqrt) and
+// enough for comparing distances.
+action geo_distance_squared(a, b) {
+    var dx = a.x - b.x
+    var dy = a.y - b.y
+    return dx * dx + dy * dy
+}
+
+// Euclidean distance between two points.
+action geo_distance(a, b) {
+    return geo_sqrt(geo_distance_squared(a, b))
+}
+
+// Manhattan (taxicab) distance: |dx| + |dy|.
+action geo_manhattan(a, b) {
+    return geo_abs(a.x - b.x) + geo_abs(a.y - b.y)
+}
+
+// Point halfway between a and b.
+action geo_midpoint(a, b) {
+    return GeoPoint { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0 }
+}
+
+// Linear interpolation: t = 0 gives a, t = 1 gives b. t is NOT clamped;
+// values outside [0, 1] extrapolate (same convention as vec2_lerp).
+action geo_lerp_point(a, b, t) {
+    var k = t + 0.0
+    return GeoPoint { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }
+}
+
+// --- Rectangles ---
+// Each action first normalizes the rect to (min_x, min_y)-(max_x, max_y)
+// so negative w / h behave as documented in the header.
+
+// True if p is inside r, boundary included.
+action geo_point_in_rect(p, r) {
+    var min_x = geo_min(r.x, r.x + r.w)
+    var max_x = geo_max(r.x, r.x + r.w)
+    var min_y = geo_min(r.y, r.y + r.h)
+    var max_y = geo_max(r.y, r.y + r.h)
+    return p.x >= min_x and p.x <= max_x and p.y >= min_y and p.y <= max_y
+}
+
+// True if a and b overlap or only touch along an edge / at a corner.
+action geo_rects_overlap(a, b) {
+    var a_min_x = geo_min(a.x, a.x + a.w)
+    var a_max_x = geo_max(a.x, a.x + a.w)
+    var a_min_y = geo_min(a.y, a.y + a.h)
+    var a_max_y = geo_max(a.y, a.y + a.h)
+    var b_min_x = geo_min(b.x, b.x + b.w)
+    var b_max_x = geo_max(b.x, b.x + b.w)
+    var b_min_y = geo_min(b.y, b.y + b.h)
+    var b_max_y = geo_max(b.y, b.y + b.h)
+    return a_min_x <= b_max_x and b_min_x <= a_max_x and a_min_y <= b_max_y and b_min_y <= a_max_y
+}
+
+// Area of the overlap of a and b. 0.0 when they do not overlap, and
+// also 0.0 when they only touch (touching overlaps, but has no area).
+action geo_rect_intersection_area(a, b) {
+    var ix0 = geo_max(geo_min(a.x, a.x + a.w), geo_min(b.x, b.x + b.w))
+    var ix1 = geo_min(geo_max(a.x, a.x + a.w), geo_max(b.x, b.x + b.w))
+    var iy0 = geo_max(geo_min(a.y, a.y + a.h), geo_min(b.y, b.y + b.h))
+    var iy1 = geo_min(geo_max(a.y, a.y + a.h), geo_max(b.y, b.y + b.h))
+    var iw = ix1 - ix0
+    var ih = iy1 - iy0
+    if iw <= 0.0 or ih <= 0.0 {
+        return 0.0
+    }
+    return iw * ih
+}
+
+// Area of r; never negative (negative w / h are normalized).
+action geo_rect_area(r) {
+    return geo_abs(r.w) * geo_abs(r.h)
+}
+
+// Perimeter of r; never negative.
+action geo_rect_perimeter(r) {
+    return 2.0 * (geo_abs(r.w) + geo_abs(r.h))
+}
+
+// Center point of r.
+action geo_rect_center(r) {
+    return GeoPoint { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }
+}
+
+// True if inner lies entirely within outer, boundary included (so a
+// rect contains itself, and sharing an edge still counts).
+action geo_rect_contains_rect(outer, inner) {
+    var o_min_x = geo_min(outer.x, outer.x + outer.w)
+    var o_max_x = geo_max(outer.x, outer.x + outer.w)
+    var o_min_y = geo_min(outer.y, outer.y + outer.h)
+    var o_max_y = geo_max(outer.y, outer.y + outer.h)
+    var i_min_x = geo_min(inner.x, inner.x + inner.w)
+    var i_max_x = geo_max(inner.x, inner.x + inner.w)
+    var i_min_y = geo_min(inner.y, inner.y + inner.h)
+    var i_max_y = geo_max(inner.y, inner.y + inner.h)
+    return i_min_x >= o_min_x and i_max_x <= o_max_x and i_min_y >= o_min_y and i_max_y <= o_max_y
+}
+
+// Nearest point to p that lies inside r (p itself if already inside).
+// Returns a new point; p and r are unchanged.
+action geo_clamp_point_to_rect(p, r) {
+    var min_x = geo_min(r.x, r.x + r.w)
+    var max_x = geo_max(r.x, r.x + r.w)
+    var min_y = geo_min(r.y, r.y + r.h)
+    var max_y = geo_max(r.y, r.y + r.h)
+    return GeoPoint {
+        x: geo_min(geo_max(p.x, min_x), max_x),
+        y: geo_min(geo_max(p.y, min_y), max_y)
+    }
+}
+
+// --- Circles ---
+// The radius is used as its absolute value (see header).
+
+// True if p is inside c, boundary included.
+action geo_point_in_circle(p, c) {
+    var rr = geo_abs(c.r)
+    var dx = p.x - c.cx
+    var dy = p.y - c.cy
+    return dx * dx + dy * dy <= rr * rr
+}
+
+// True if a and b overlap or only touch. One circle inside the other
+// (without touching) also counts as overlapping.
+action geo_circles_overlap(a, b) {
+    var dx = a.cx - b.cx
+    var dy = a.cy - b.cy
+    var reach = geo_abs(a.r) + geo_abs(b.r)
+    return dx * dx + dy * dy <= reach * reach
+}
+
+// Area of c: pi * r^2.
+action geo_circle_area(c) {
+    var rr = geo_abs(c.r)
+    return geo_pi() * rr * rr
+}
+
+// Circumference of c: 2 * pi * r. Never negative.
+action geo_circle_circumference(c) {
+    return 2.0 * geo_pi() * geo_abs(c.r)
+}
+
+// True if inner lies entirely within outer, boundary included (so a
+// circle contains itself, and internal tangency still counts).
+action geo_circle_contains_circle(outer, inner) {
+    var dx = outer.cx - inner.cx
+    var dy = outer.cy - inner.cy
+    var d = geo_sqrt(dx * dx + dy * dy)
+    return d + geo_abs(inner.r) <= geo_abs(outer.r)
+}
+
+// True if rect r and circle c overlap or only touch. Uses the nearest
+// point of the rect to the circle center (clamp), so a circle near a
+// corner is tested against the corner, not the extended edges.
+action geo_rect_circle_overlap(r, c) {
+    var min_x = geo_min(r.x, r.x + r.w)
+    var max_x = geo_max(r.x, r.x + r.w)
+    var min_y = geo_min(r.y, r.y + r.h)
+    var max_y = geo_max(r.y, r.y + r.h)
+    var near_x = geo_min(geo_max(c.cx, min_x), max_x)
+    var near_y = geo_min(geo_max(c.cy, min_y), max_y)
+    var dx = c.cx - near_x
+    var dy = c.cy - near_y
+    var rr = geo_abs(c.r)
+    return dx * dx + dy * dy <= rr * rr
+}
+
+// Smoke-test the package and return true. Calling every action with
+// struct literals here also pins its struct parameter types (GeoPoint
+// vs GeoRect vs GeoCircle), which NEXA infers from call sites — without
+// these calls the library would not `nexa check` standalone.
+action geo_self_check() {
+    assert(geo_abs(-2.5) == 2.5)
+    assert(geo_min(1.0, 2.0) == 1.0)
+    assert(geo_max(1.0, 2.0) == 2.0)
+    assert(geo_sqrt(9.0) == 3.0)
+    assert(geo_abs(geo_pi() - 3.141592653589793) <= 0.000000000001)
+    assert(geo_point(3.0, 4.0).x == 3.0)
+    assert(geo_rect(1.0, 2.0, 3.0, 4.0).w == 3.0)
+    assert(geo_circle(1.0, 2.0, 3.0).r == 3.0)
+    assert(geo_distance_squared(GeoPoint { x: 0.0, y: 0.0 }, GeoPoint { x: 3.0, y: 4.0 }) == 25.0)
+    assert(geo_distance(GeoPoint { x: 0.0, y: 0.0 }, GeoPoint { x: 3.0, y: 4.0 }) == 5.0)
+    assert(geo_manhattan(GeoPoint { x: 0.0, y: 0.0 }, GeoPoint { x: 3.0, y: -4.0 }) == 7.0)
+    assert(geo_midpoint(GeoPoint { x: 0.0, y: 0.0 }, GeoPoint { x: 2.0, y: 4.0 }).y == 2.0)
+    assert(geo_lerp_point(GeoPoint { x: 0.0, y: 0.0 }, GeoPoint { x: 2.0, y: 4.0 }, 0.5).x == 1.0)
+    assert(geo_point_in_rect(GeoPoint { x: 3.0, y: 4.0 }, GeoRect { x: 0.0, y: 0.0, w: 3.0, h: 4.0 }))
+    assert(geo_rects_overlap(GeoRect { x: 0.0, y: 0.0, w: 2.0, h: 2.0 }, GeoRect { x: 2.0, y: 0.0, w: 2.0, h: 2.0 }))
+    assert(geo_rect_intersection_area(GeoRect { x: 0.0, y: 0.0, w: 4.0, h: 4.0 }, GeoRect { x: 2.0, y: 2.0, w: 4.0, h: 4.0 }) == 4.0)
+    assert(geo_rect_area(GeoRect { x: 0.0, y: 0.0, w: 3.0, h: 4.0 }) == 12.0)
+    assert(geo_rect_perimeter(GeoRect { x: 0.0, y: 0.0, w: 3.0, h: 4.0 }) == 14.0)
+    assert(geo_rect_center(GeoRect { x: 0.0, y: 0.0, w: 4.0, h: 2.0 }).x == 2.0)
+    assert(geo_rect_contains_rect(GeoRect { x: 0.0, y: 0.0, w: 4.0, h: 4.0 }, GeoRect { x: 1.0, y: 1.0, w: 2.0, h: 2.0 }))
+    assert(geo_clamp_point_to_rect(GeoPoint { x: 10.0, y: -1.0 }, GeoRect { x: 0.0, y: 0.0, w: 4.0, h: 4.0 }).x == 4.0)
+    assert(geo_point_in_circle(GeoPoint { x: 3.0, y: 4.0 }, GeoCircle { cx: 0.0, cy: 0.0, r: 5.0 }))
+    assert(geo_circles_overlap(GeoCircle { cx: 0.0, cy: 0.0, r: 1.0 }, GeoCircle { cx: 3.0, cy: 0.0, r: 2.0 }))
+    assert(geo_abs(geo_circle_area(GeoCircle { cx: 0.0, cy: 0.0, r: 2.0 }) - 12.566370614359172) <= 0.000000001)
+    assert(geo_abs(geo_circle_circumference(GeoCircle { cx: 0.0, cy: 0.0, r: 1.0 }) - 6.283185307179586) <= 0.000000001)
+    assert(geo_circle_contains_circle(GeoCircle { cx: 0.0, cy: 0.0, r: 5.0 }, GeoCircle { cx: 3.0, cy: 0.0, r: 2.0 }))
+    assert(geo_rect_circle_overlap(GeoRect { x: 0.0, y: 0.0, w: 2.0, h: 2.0 }, GeoCircle { cx: 3.0, cy: 1.0, r: 1.0 }))
+    return true
+}

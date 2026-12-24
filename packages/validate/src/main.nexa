@@ -1,0 +1,575 @@
+// validate — form-input validation for NEXA, in pure NEXA.
+//
+// Every action (helpers included) is prefixed with `valid_` because
+// imported action names share one global namespace in NEXA.
+//
+// ASCII-oriented: NEXA strings are bytes (len counts bytes, char_at
+// returns one byte), and NEXA has no string ordering comparison, so
+// character classes are checked by membership in a candidate string.
+// A multi-byte character (e.g. Japanese, 3 bytes) therefore fails the
+// alpha/alnum/email/URL checks, counts as 3 toward lengths, and counts
+// as a "symbol" for valid_has_symbol / valid_password_strength.
+//
+// These are shape checks for form input, not full RFC parsers. The
+// exact rules and known gaps are listed in the README.
+
+// --- internal helpers (also valid_-prefixed; see header) ---
+
+// True if the single character c occurs in the candidate string.
+// c must be exactly one byte; the empty string is never "in" anything.
+action valid_in(c, candidates) {
+    var ch = c + ""
+    var set = candidates + ""
+    if len(ch) != 1 {
+        return false
+    }
+    return len(split(set, ch)) > 1
+}
+
+action valid_is_digit_char(c) {
+    return valid_in(c, "0123456789")
+}
+
+action valid_is_upper_char(c) {
+    return valid_in(c, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+}
+
+action valid_is_lower_char(c) {
+    return valid_in(c, "abcdefghijklmnopqrstuvwxyz")
+}
+
+action valid_is_alpha_char(c) {
+    return valid_is_upper_char(c) or valid_is_lower_char(c)
+}
+
+action valid_is_alnum_char(c) {
+    return valid_is_alpha_char(c) or valid_is_digit_char(c)
+}
+
+action valid_is_hex_char(c) {
+    return valid_in(c, "0123456789abcdefABCDEF")
+}
+
+// Space, tab, newline, carriage return.
+action valid_is_blank_char(c) {
+    return c + "" == " " or c + "" == "\t" or c + "" == "\n" or c + "" == "\r"
+}
+
+// True if every byte of s is in candidates. The empty string is true
+// (callers that need non-empty check the length themselves).
+action valid_all_in(s, candidates) {
+    var text = s + ""
+    var set = candidates + ""
+    var i = 0
+    while i < len(text) {
+        if !valid_in(char_at(text, i), set) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// True if s starts with prefix.
+action valid_starts_with(s, prefix) {
+    var text = s + ""
+    var head = prefix + ""
+    if len(text) < len(head) {
+        return false
+    }
+    return substring(text, 0, len(head)) == head
+}
+
+// How many times the single character c occurs in s.
+action valid_count_char(s, c) {
+    var text = s + ""
+    var ch = c + ""
+    var total = 0
+    var i = 0
+    while i < len(text) {
+        if char_at(text, i) == ch {
+            total = total + 1
+        }
+        i = i + 1
+    }
+    return total
+}
+
+// Index of the first occurrence of the single character c in s, or -1.
+action valid_index_of_char(s, c) {
+    var text = s + ""
+    var ch = c + ""
+    var i = 0
+    while i < len(text) {
+        if char_at(text, i) == ch {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// True if s contains ".." anywhere.
+action valid_has_double_dot(s) {
+    var text = s + ""
+    var i = 0
+    while i + 1 < len(text) {
+        if char_at(text, i) == "." and char_at(text, i + 1) == "." {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// --- email / URL ---
+
+// Shape check, not full RFC 5322: exactly one @; local part non-empty,
+// made of letters, digits and ._%+-, not starting or ending with a
+// dot, no consecutive dots; domain made of letters, digits, dots and
+// hyphens, containing at least one dot, not starting or ending with a
+// dot, no consecutive dots, and at least 2 characters after the last
+// dot. Quoted local parts, IP-literal domains and non-ASCII addresses
+// are rejected.
+action valid_email(s) {
+    var text = s + ""
+    if valid_count_char(text, "@") != 1 {
+        return false
+    }
+    var at = valid_index_of_char(text, "@")
+    var local = substring(text, 0, at)
+    var domain = substring(text, at + 1, len(text))
+    if len(local) == 0 or len(domain) == 0 {
+        return false
+    }
+    if char_at(local, 0) == "." or char_at(local, len(local) - 1) == "." {
+        return false
+    }
+    if valid_has_double_dot(local) or valid_has_double_dot(domain) {
+        return false
+    }
+    if !valid_all_in(local, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._%+-") {
+        return false
+    }
+    if char_at(domain, 0) == "." or char_at(domain, len(domain) - 1) == "." {
+        return false
+    }
+    if valid_count_char(domain, ".") == 0 {
+        return false
+    }
+    if !valid_all_in(domain, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-") {
+        return false
+    }
+    var last_dot = -1
+    var i = 0
+    while i < len(domain) {
+        if char_at(domain, i) == "." {
+            last_dot = i
+        }
+        i = i + 1
+    }
+    if len(domain) - last_dot - 1 < 2 {
+        return false
+    }
+    return true
+}
+
+// http:// or https:// only (ftp:// etc. are false; the scheme is
+// case-sensitive, so HTTP:// is false too). No whitespace anywhere.
+// The host is letters, digits, dots and hyphens, must contain a dot
+// or be exactly "localhost", and must not start/end with a dot or
+// contain consecutive dots. An optional :port must be digits only
+// (no range check). An optional /path may follow; anything except
+// whitespace is allowed there. Userinfo (user@host) is not supported.
+action valid_url(s) {
+    var text = s + ""
+    var rest = ""
+    if valid_starts_with(text, "https://") {
+        rest = substring(text, 8, len(text))
+    } else if valid_starts_with(text, "http://") {
+        rest = substring(text, 7, len(text))
+    } else {
+        return false
+    }
+    if len(rest) == 0 {
+        return false
+    }
+    var i = 0
+    while i < len(text) {
+        if valid_is_blank_char(char_at(text, i)) {
+            return false
+        }
+        i = i + 1
+    }
+    var slash = valid_index_of_char(rest, "/")
+    var authority = rest
+    if slash >= 0 {
+        authority = substring(rest, 0, slash)
+    }
+    if len(authority) == 0 {
+        return false
+    }
+    var host = authority
+    var colon = valid_index_of_char(authority, ":")
+    if colon >= 0 {
+        host = substring(authority, 0, colon)
+        var port = substring(authority, colon + 1, len(authority))
+        if len(port) == 0 or !valid_all_in(port, "0123456789") {
+            return false
+        }
+    }
+    if len(host) == 0 {
+        return false
+    }
+    if !valid_all_in(host, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-") {
+        return false
+    }
+    if char_at(host, 0) == "." or char_at(host, len(host) - 1) == "." {
+        return false
+    }
+    if valid_has_double_dot(host) {
+        return false
+    }
+    if host != "localhost" and valid_count_char(host, ".") == 0 {
+        return false
+    }
+    return true
+}
+
+// --- numbers ---
+
+// Optional + or - sign, then one or more digits, nothing else.
+// "" , "+", " 12", "12 ", "1.0" are all false.
+action valid_is_int(s) {
+    var text = s + ""
+    var start = 0
+    if len(text) > 0 and (char_at(text, 0) == "+" or char_at(text, 0) == "-") {
+        start = 1
+    }
+    if len(text) - start == 0 {
+        return false
+    }
+    return valid_all_in(substring(text, start, len(text)), "0123456789")
+}
+
+// Optional sign; digits with at most one dot and at least one digit
+// ("5.", ".5" and plain "5" are true, "." is false); optional exponent
+// e/E with optional sign and at least one digit ("1e" is false,
+// "1e+5" and "1.5E-3" are true). No whitespace, no "inf"/"nan".
+action valid_is_float(s) {
+    var text = s + ""
+    var start = 0
+    if len(text) > 0 and (char_at(text, 0) == "+" or char_at(text, 0) == "-") {
+        start = 1
+    }
+    var body = substring(text, start, len(text))
+    if len(body) == 0 {
+        return false
+    }
+    var e_index = valid_index_of_char(body, "e")
+    var big_e_index = valid_index_of_char(body, "E")
+    if e_index < 0 or (big_e_index >= 0 and big_e_index < e_index) {
+        e_index = big_e_index
+    }
+    var mantissa = body
+    if e_index >= 0 {
+        mantissa = substring(body, 0, e_index)
+        var exponent = substring(body, e_index + 1, len(body))
+        var exp_start = 0
+        if len(exponent) > 0 and (char_at(exponent, 0) == "+" or char_at(exponent, 0) == "-") {
+            exp_start = 1
+        }
+        if len(exponent) - exp_start == 0 {
+            return false
+        }
+        if !valid_all_in(substring(exponent, exp_start, len(exponent)), "0123456789") {
+            return false
+        }
+    }
+    if len(mantissa) == 0 {
+        return false
+    }
+    if valid_count_char(mantissa, ".") > 1 {
+        return false
+    }
+    var digits = 0
+    var i = 0
+    while i < len(mantissa) {
+        var c = char_at(mantissa, i)
+        if valid_is_digit_char(c) {
+            digits = digits + 1
+        } else if c != "." {
+            return false
+        }
+        i = i + 1
+    }
+    return digits >= 1
+}
+
+// True if s is an integer or a float string (see above).
+action valid_is_number(s) {
+    var text = s + ""
+    return valid_is_int(text) or valid_is_float(text)
+}
+
+// --- presence and length (lengths are BYTE counts) ---
+
+action valid_non_empty(s) {
+    return len(s + "") > 0
+}
+
+// False for "" and for strings of only spaces, tabs and newlines.
+action valid_not_blank(s) {
+    var text = s + ""
+    var i = 0
+    while i < len(text) {
+        if !valid_is_blank_char(char_at(text, i)) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Byte length between min and max, both inclusive. A Japanese
+// character counts as 3. If min > max the result is always false.
+action valid_length_between(s, min, max) {
+    var n = len(s + "")
+    return n >= min + 0 and n <= max + 0
+}
+
+action valid_min_length(s, min) {
+    return len(s + "") >= min + 0
+}
+
+action valid_max_length(s, max) {
+    return len(s + "") <= max + 0
+}
+
+// --- character classes (ASCII; empty string is false) ---
+
+action valid_is_alpha(s) {
+    var text = s + ""
+    if len(text) == 0 {
+        return false
+    }
+    return valid_all_in(text, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
+}
+
+action valid_is_digits(s) {
+    var text = s + ""
+    if len(text) == 0 {
+        return false
+    }
+    return valid_all_in(text, "0123456789")
+}
+
+action valid_is_alnum(s) {
+    var text = s + ""
+    if len(text) == 0 {
+        return false
+    }
+    return valid_all_in(text, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+}
+
+action valid_has_digit(s) {
+    var text = s + ""
+    var i = 0
+    while i < len(text) {
+        if valid_is_digit_char(char_at(text, i)) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+action valid_has_upper(s) {
+    var text = s + ""
+    var i = 0
+    while i < len(text) {
+        if valid_is_upper_char(char_at(text, i)) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+action valid_has_lower(s) {
+    var text = s + ""
+    var i = 0
+    while i < len(text) {
+        if valid_is_lower_char(char_at(text, i)) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// A symbol is any byte that is not a letter, digit or blank. Note
+// that each byte of a multi-byte character counts as a symbol here.
+action valid_has_symbol(s) {
+    var text = s + ""
+    var i = 0
+    while i < len(text) {
+        var c = char_at(text, i)
+        if !valid_is_alnum_char(c) and !valid_is_blank_char(c) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Simple 0..4 score: +1 for byte length >= 8, +1 for having both
+// upper and lower case, +1 for a digit, +1 for a symbol. This is a
+// rough shape hint for a form meter, NOT a security guarantee: it
+// does not know about dictionary words, repeats or leaked passwords.
+action valid_password_strength(s) {
+    var text = s + ""
+    var score = 0
+    if len(text) >= 8 {
+        score = score + 1
+    }
+    if valid_has_upper(text) and valid_has_lower(text) {
+        score = score + 1
+    }
+    if valid_has_digit(text) {
+        score = score + 1
+    }
+    if valid_has_symbol(text) {
+        score = score + 1
+    }
+    return score
+}
+
+// --- ranges (both bounds inclusive; lo > hi is always false) ---
+
+action valid_in_range_int(v, lo, hi) {
+    var value = v + 0
+    return value >= lo + 0 and value <= hi + 0
+}
+
+// Float bounds: write 0.0 / 1.0, not 0 / 1 (no Int-to-Float conversion).
+action valid_in_range_float(v, lo, hi) {
+    var value = v + 0.0
+    return value >= lo + 0.0 and value <= hi + 0.0
+}
+
+// --- colors and addresses ---
+
+// "#RGB" or "#RRGGBB" with hex digits, either case. The "#" is
+// required; "#RGBA" / "#RRGGBBAA" are false.
+action valid_is_hex_color(s) {
+    var text = s + ""
+    if len(text) != 4 and len(text) != 7 {
+        return false
+    }
+    if char_at(text, 0) != "#" {
+        return false
+    }
+    return valid_all_in(substring(text, 1, len(text)), "0123456789abcdefABCDEF")
+}
+
+// Four dot-separated parts, each 1 to 3 digits with value 0..255.
+// Leading zeros are allowed ("01" is fine). "256.1.1.1", "1.2.3" and
+// "1.2.3.4.5" are false. IPv6 is not supported.
+action valid_is_ipv4(s) {
+    var text = s + ""
+    var parts = split(text, ".")
+    if len(parts) != 4 {
+        return false
+    }
+    var i = 0
+    while i < 4 {
+        var part = parts[i] + ""
+        if len(part) == 0 or len(part) > 3 {
+            return false
+        }
+        if !valid_all_in(part, "0123456789") {
+            return false
+        }
+        if parse_int(part) > 255 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// Smoke-test every action above (helpers included) and return true.
+action valid_self_check() {
+    assert(valid_in("b", "abc"))
+    assert(!valid_in("", "abc"))
+    assert(!valid_in("z", "abc"))
+    assert(valid_is_digit_char("7"))
+    assert(!valid_is_digit_char("a"))
+    assert(valid_is_upper_char("A"))
+    assert(!valid_is_upper_char("a"))
+    assert(valid_is_lower_char("a"))
+    assert(!valid_is_lower_char("A"))
+    assert(valid_is_alpha_char("q"))
+    assert(!valid_is_alpha_char("5"))
+    assert(valid_is_alnum_char("5"))
+    assert(!valid_is_alnum_char("-"))
+    assert(valid_is_hex_char("F"))
+    assert(!valid_is_hex_char("g"))
+    assert(valid_is_blank_char(" "))
+    assert(!valid_is_blank_char("x"))
+    assert(valid_all_in("abc", "abcd"))
+    assert(!valid_all_in("abz", "abcd"))
+    assert(valid_starts_with("https://x", "https://"))
+    assert(!valid_starts_with("http://x", "https://"))
+    assert(valid_count_char("a@b@c", "@") == 2)
+    assert(valid_index_of_char("abc", "b") == 1)
+    assert(valid_index_of_char("abc", "z") == -1)
+    assert(valid_has_double_dot("a..b"))
+    assert(!valid_has_double_dot("a.b"))
+    assert(valid_email("user.name+tag@example.co.jp"))
+    assert(!valid_email("not-an-email"))
+    assert(valid_url("https://example.com:8080/path?q=1"))
+    assert(!valid_url("ftp://example.com"))
+    assert(valid_is_int("-42"))
+    assert(!valid_is_int("4.2"))
+    assert(valid_is_float("-1.5e+3"))
+    assert(!valid_is_float("1e"))
+    assert(valid_is_number("42"))
+    assert(!valid_is_number("42a"))
+    assert(valid_non_empty("x"))
+    assert(!valid_non_empty(""))
+    assert(valid_not_blank(" x "))
+    assert(!valid_not_blank(" \t\n"))
+    assert(valid_length_between("abc", 1, 3))
+    assert(!valid_length_between("abcd", 1, 3))
+    assert(valid_min_length("abc", 3))
+    assert(!valid_min_length("ab", 3))
+    assert(valid_max_length("abc", 3))
+    assert(!valid_max_length("abcd", 3))
+    assert(valid_is_alpha("abcXYZ"))
+    assert(!valid_is_alpha("abc1"))
+    assert(valid_is_digits("0123"))
+    assert(!valid_is_digits("01a"))
+    assert(valid_is_alnum("abc123"))
+    assert(!valid_is_alnum("abc-123"))
+    assert(valid_has_digit("abc1"))
+    assert(!valid_has_digit("abc"))
+    assert(valid_has_upper("abC"))
+    assert(!valid_has_upper("abc"))
+    assert(valid_has_lower("ABc"))
+    assert(!valid_has_lower("ABC"))
+    assert(valid_has_symbol("abc!"))
+    assert(!valid_has_symbol("abc 123"))
+    assert(valid_password_strength("Abcdef1!") == 4)
+    assert(valid_password_strength("abc") == 0)
+    assert(valid_in_range_int(5, 1, 5))
+    assert(!valid_in_range_int(6, 1, 5))
+    assert(valid_in_range_float(0.5, 0.0, 1.0))
+    assert(!valid_in_range_float(1.5, 0.0, 1.0))
+    assert(valid_is_hex_color("#a1B2c3"))
+    assert(!valid_is_hex_color("a1b2c3"))
+    assert(valid_is_ipv4("192.168.0.1"))
+    assert(!valid_is_ipv4("256.1.1.1"))
+    return true
+}

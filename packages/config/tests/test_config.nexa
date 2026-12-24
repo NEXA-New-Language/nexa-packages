@@ -1,0 +1,117 @@
+// Tests for the config package. Run with: nexa test
+import "../src/main.nexa"
+
+assert(cfg_self_check())
+
+var sample = "# app settings\n; another comment\nname = nexa\nempty =\nnote = a # b = c\n\n[window]\nwidth = 800\nheight=600\n[window]\nwidth = 1024\n[audio]\nvolume = 7\n"
+
+// get: top level, sections, comments, trimming, # and = inside values
+assert(cfg_get(sample, "", "name") == "nexa")
+assert(cfg_get(sample, "", "note") == "a # b = c")
+assert(cfg_get(sample, "window", "height") == "600")
+assert(cfg_get(sample, "audio", "volume") == "7")
+// duplicate key: last value wins, also across duplicated sections
+assert(cfg_get(sample, "window", "width") == "1024")
+// missing key / section / case sensitivity
+assert(cfg_get(sample, "window", "depth") == "")
+assert(cfg_get(sample, "nope", "width") == "")
+assert(cfg_get(sample, "Window", "width") == "")
+assert(cfg_get(sample, "window", "Width") == "")
+// present-but-empty vs absent
+assert(cfg_has(sample, "", "empty"))
+assert(cfg_get(sample, "", "empty") == "")
+assert(!cfg_has(sample, "", "missing"))
+assert(cfg_get_or(sample, "", "empty", "fallback") == "")
+assert(cfg_get_or(sample, "", "missing", "fallback") == "fallback")
+// whitespace and CRLF
+assert(cfg_get("  key\t = \t value \r\n", "", "key") == "value")
+assert(cfg_get("[ sec ]\nk = v\n", "sec", "k") == "v")
+// malformed lines are ignored by readers
+assert(cfg_get("garbage line\n= orphan\n[]\nk = v\n", "", "k") == "v")
+assert(cfg_get("", "", "k") == "")
+assert(!cfg_has("", "", "k"))
+
+// typed getters: strict shapes, fallbacks
+var typed = "i = -42\nplus = +7\nbad_i = 12x\nfloaty = 1.5\nf = -2.5e2\ndot = .5\nbad_f = nan\nhex = 0x10\non = YES\noff = Off\none = 1\nzero = 0\nmaybe = perhaps\n"
+assert(cfg_get_int(typed, "", "i", 0) == -42)
+assert(cfg_get_int(typed, "", "plus", 0) == 7)
+assert(cfg_get_int(typed, "", "bad_i", 9) == 9)
+assert(cfg_get_int(typed, "", "floaty", 9) == 9)
+assert(cfg_get_int(typed, "", "missing", -1) == -1)
+assert(cfg_get_float(typed, "", "f", 0.0) == -250.0)
+assert(cfg_get_float(typed, "", "dot", 0.0) == 0.5)
+assert(cfg_get_float(typed, "", "i", 0.0) == -42.0)
+assert(cfg_get_float(typed, "", "bad_f", 1.25) == 1.25)
+assert(cfg_get_float(typed, "", "hex", 1.25) == 1.25)
+assert(cfg_get_float(typed, "", "missing", 1.25) == 1.25)
+assert(cfg_get_bool(typed, "", "on", false))
+assert(!cfg_get_bool(typed, "", "off", true))
+assert(cfg_get_bool(typed, "", "one", false))
+assert(!cfg_get_bool(typed, "", "zero", true))
+assert(cfg_get_bool(typed, "", "maybe", true))
+assert(!cfg_get_bool(typed, "", "missing", false))
+
+// keys / sections: order, dedup, top level excluded from sections
+var wkeys = cfg_keys(sample, "window")
+assert(len(wkeys) == 2 and wkeys[0] == "width" and wkeys[1] == "height")
+var top_keys = cfg_keys(sample, "")
+assert(len(top_keys) == 3 and top_keys[0] == "name" and top_keys[2] == "note")
+assert(len(cfg_keys(sample, "nope")) == 0)
+var sections = cfg_sections(sample)
+assert(len(sections) == 2 and sections[0] == "window" and sections[1] == "audio")
+assert(len(cfg_sections("k = v\n")) == 0)
+assert(len(cfg_sections("")) == 0)
+
+// set: replace existing, duplicates removed, comments preserved
+var replaced = cfg_set(sample, "window", "width", "640")
+assert(cfg_get(replaced, "window", "width") == "640")
+var rkeys = cfg_keys(replaced, "window")
+assert(len(rkeys) == 2)
+assert(cfg_get(replaced, "", "name") == "nexa")
+assert(cfg_get(replaced, "audio", "volume") == "7")
+// exactly one width line remains (count occurrences via remove)
+assert(!cfg_has(cfg_remove(replaced, "window", "width"), "window", "width"))
+
+// set: new key at end of its section, before the next header
+var base = "[a]\nx = 1\n\n[b]\ny = 2\n"
+assert(cfg_set(base, "a", "z", "3") == "[a]\nx = 1\nz = 3\n\n[b]\ny = 2\n")
+assert(cfg_set(base, "b", "z", "3") == "[a]\nx = 1\n\n[b]\ny = 2\nz = 3\n")
+// set: new top-level key goes before the first section
+assert(cfg_set(base, "", "top", "0") == "top = 0\n[a]\nx = 1\n\n[b]\ny = 2\n")
+assert(cfg_set("# hi\n\n[a]\nx = 1\n", "", "top", "0") == "# hi\ntop = 0\n\n[a]\nx = 1\n")
+// set: brand-new section appended with a blank separator
+assert(cfg_set(base, "c", "z", "3") == "[a]\nx = 1\n\n[b]\ny = 2\n\n[c]\nz = 3\n")
+// set: empty text, comment-only text, no trailing newline
+assert(cfg_set("", "", "k", "v") == "k = v\n")
+assert(cfg_set("", "s", "k", "v") == "[s]\nk = v\n")
+assert(cfg_set("# only\n", "s", "k", "v") == "# only\n\n[s]\nk = v\n")
+assert(cfg_set("k = old", "", "k", "new") == "k = new\n")
+assert(cfg_set("k = old", "", "other", "v") == "k = old\nother = v\n")
+// set: empty value round-trips as present-but-empty
+var with_empty = cfg_set("", "", "k", "")
+assert(with_empty == "k =\n")
+assert(cfg_has(with_empty, "", "k") and cfg_get(with_empty, "", "k") == "")
+
+// round trip: build a config from nothing, read it all back
+var built = ""
+built = cfg_set(built, "", "name", "nexa")
+built = cfg_set(built, "window", "width", "800")
+built = cfg_set(built, "window", "dark", "yes")
+built = cfg_set(built, "window", "width", "1024")
+assert(cfg_get(built, "", "name") == "nexa")
+assert(cfg_get_int(built, "window", "width", 0) == 1024)
+assert(cfg_get_bool(built, "window", "dark", false))
+// comments survive a set elsewhere
+var commented = "# keep me\n[a]\n# and me\nx = 1\n"
+var commented2 = cfg_set(commented, "a", "x", "2")
+assert(commented2 == "# keep me\n[a]\n# and me\nx = 2\n")
+
+// remove: existing, duplicates, absent (unchanged), last line
+assert(cfg_remove(base, "a", "x") == "[a]\n\n[b]\ny = 2\n")
+assert(cfg_remove("k = 1\nk = 2\nj = 3\n", "", "k") == "j = 3\n")
+assert(cfg_remove(base, "a", "missing") == base)
+assert(cfg_remove(base, "nope", "x") == base)
+assert(cfg_remove("k = 1\n", "", "k") == "")
+assert(cfg_remove("", "", "k") == "")
+
+print("all config tests passed")

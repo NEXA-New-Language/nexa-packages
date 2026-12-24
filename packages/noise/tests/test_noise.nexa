@@ -1,0 +1,79 @@
+// Tests for the noise package. Run with: nexa test
+import "../src/main.nexa"
+
+assert(noise_self_check())
+
+// floor_to_int / int_to_float conversions
+assert(noise_floor_to_int(0.0) == 0)
+assert(noise_floor_to_int(1.9) == 1)
+assert(noise_floor_to_int(-1.1) == -2)
+assert(noise_floor_to_int(-2.0) == -2)
+assert(noise_floor_to_int(123456.7) == 123456)
+assert(noise_floor_to_int(-123456.7) == -123457)
+assert(noise_int_to_float(42) == 42.0)
+assert(noise_int_to_float(-7) == -7.0)
+
+// Hash: range, determinism, seed sensitivity
+var i = 0
+while i < 200 {
+    var h = noise_hash1(42, i)
+    assert(h >= 0.0 and h < 1.0)
+    assert(h == noise_hash1(42, i))
+    i = i + 1
+}
+assert(noise_hash1(1, 5) != noise_hash1(2, 5))
+assert(noise_hash2(1, 3, 4) != noise_hash2(1, 4, 3))
+
+// Hash mean over many lattice points is near 0.5
+var total = 0.0
+i = 0
+while i < 1000 {
+    total = total + noise_hash1(7, i)
+    i = i + 1
+}
+var mean = total / 1000.0
+assert(mean > 0.4 and mean < 0.6)
+
+// At integer coordinates, value noise equals the lattice hash
+assert(noise_value1(42, 3.0) == noise_hash1(42, 3))
+assert(noise_value1(42, -3.0) == noise_hash1(42, -3))
+assert(noise_value2(42, 3.0, 4.0) == noise_hash2(42, 3, 4))
+
+// Range over a grid, including negatives
+var gx = -5
+while gx < 5 {
+    var gy = -5
+    while gy < 5 {
+        var v = noise_value2(9, noise_int_to_float(gx) + 0.37, noise_int_to_float(gy) + 0.73)
+        assert(v >= 0.0 and v < 1.0)
+        gy = gy + 1
+    }
+    gx = gx + 1
+}
+
+// Continuity: tiny step across an integer boundary, tiny change
+var left = noise_value1(42, 2.999999)
+var right = noise_value1(42, 3.000001)
+var diff = left - right
+if diff < 0.0 {
+    diff = 0.0 - diff
+}
+assert(diff < 0.001)
+var left2 = noise_value2(42, -0.000001, 1.5)
+var right2 = noise_value2(42, 0.000001, 1.5)
+diff = left2 - right2
+if diff < 0.0 {
+    diff = 0.0 - diff
+}
+assert(diff < 0.001)
+
+// fbm: range, determinism, 1 octave equals value noise at same seed
+var f = noise_fbm2(42, 1.25, 3.75, 4)
+assert(f >= 0.0 and f < 1.0)
+assert(f == noise_fbm2(42, 1.25, 3.75, 4))
+assert(noise_fbm1(42, 1.25, 1) == noise_value1(42, 1.25))
+assert(noise_fbm2(42, 1.25, 3.75, 1) == noise_value2(42, 1.25, 3.75))
+var f8 = noise_fbm1(1, 0.5, 8)
+assert(f8 >= 0.0 and f8 < 1.0)
+
+print("all noise tests passed")

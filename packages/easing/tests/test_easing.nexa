@@ -1,0 +1,76 @@
+// Tests for the easing package. Run with: nexa test
+import "../src/main.nexa"
+
+assert(ease_self_check())
+
+// Endpoints: every family maps 0 -> 0 and 1 -> 1
+assert(ease_linear(0.0) == 0.0)
+assert(ease_linear(1.0) == 1.0)
+assert(ease_quad_in(0.0) == 0.0)
+assert(ease_quad_out(1.0) == 1.0)
+assert(ease_quad_in_out(0.0) == 0.0)
+assert(ease_quad_in_out(1.0) == 1.0)
+assert(ease_cubic_in(1.0) == 1.0)
+assert(ease_cubic_in_out(0.0) == 0.0)
+assert(ease_approx_equal(ease_sine_in(0.0), 0.0))
+assert(ease_approx_equal(ease_sine_in(1.0), 1.0))
+assert(ease_approx_equal(ease_sine_out(0.0), 0.0))
+assert(ease_approx_equal(ease_sine_out(1.0), 1.0))
+assert(ease_approx_equal(ease_sine_in_out(0.0), 0.0))
+assert(ease_approx_equal(ease_sine_in_out(1.0), 1.0))
+assert(ease_approx_equal(ease_back_in(0.0), 0.0))
+assert(ease_approx_equal(ease_back_in(1.0), 1.0))
+assert(ease_approx_equal(ease_back_out(0.0), 0.0))
+assert(ease_approx_equal(ease_back_out(1.0), 1.0))
+assert(ease_approx_equal(ease_back_in_out(0.0), 0.0))
+assert(ease_approx_equal(ease_back_in_out(1.0), 1.0))
+assert(ease_bounce_out(0.0) == 0.0)
+assert(ease_approx_equal(ease_bounce_out(1.0), 1.0))
+assert(ease_approx_equal(ease_bounce_in(0.0), 0.0))
+assert(ease_approx_equal(ease_bounce_in(1.0), 1.0))
+assert(ease_approx_equal(ease_bounce_in_out(0.0), 0.0))
+assert(ease_approx_equal(ease_bounce_in_out(1.0), 1.0))
+
+// Known midpoints
+assert(ease_quad_in(0.5) == 0.25)
+assert(ease_quad_out(0.5) == 0.75)
+assert(ease_quad_in_out(0.5) == 0.5)
+assert(ease_cubic_in(0.5) == 0.125)
+assert(ease_cubic_out(0.5) == 0.875)
+assert(ease_cubic_in_out(0.5) == 0.5)
+assert(ease_approx_equal(ease_sine_in_out(0.5), 0.5))
+assert(ease_approx_equal(ease_sine_out(0.5), 0.7071067811865476))
+assert(ease_approx_equal(ease_bounce_out(0.5), 0.765625))
+
+// t is clamped
+assert(ease_linear(-1.0) == 0.0)
+assert(ease_linear(2.0) == 1.0)
+assert(ease_quad_in(-0.5) == 0.0)
+assert(ease_cubic_out(1.5) == 1.0)
+
+// Back overshoots (that is the point); others stay in [0, 1]
+assert(ease_back_in(0.5) < 0.0)
+assert(ease_back_out(0.5) > 1.0)
+var i = 0
+while i <= 20 {
+    var t = 0.05 * 1.0
+    // step t by repeated addition to avoid Int -> Float conversion
+    var x = 0.0
+    var k = 0
+    while k < i {
+        x = x + t
+        k = k + 1
+    }
+    var b = ease_bounce_out(x)
+    assert(b >= 0.0 and b <= 1.000000001)
+    var s = ease_sine_in_out(x)
+    assert(s >= -0.000000001 and s <= 1.000000001)
+    i = i + 1
+}
+
+// In/out symmetry: out(t) == 1 - in(1 - t)
+assert(ease_approx_equal(ease_quad_out(0.3), 1.0 - ease_quad_in(0.7)))
+assert(ease_approx_equal(ease_cubic_out(0.3), 1.0 - ease_cubic_in(0.7)))
+assert(ease_approx_equal(ease_sine_out(0.3), 1.0 - ease_sine_in(0.7)))
+
+print("all easing tests passed")

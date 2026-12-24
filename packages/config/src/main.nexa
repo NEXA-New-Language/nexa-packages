@@ -1,0 +1,653 @@
+// config — key=value config text for NEXA, in pure NEXA.
+//
+// Every action is prefixed with `cfg_` because imported action names
+// share one global namespace in NEXA. Helpers are prefixed too.
+//
+// This package reads and writes config *text* only; it never touches
+// files. Combine it with the save_text / load_text builtins to persist
+// settings (see README).
+//
+// Format:
+//   # comment            (also ; comment) — whole-line comments only
+//   name = nexa          top level (section "")
+//   [window]             section header
+//   width = 800
+//   note = a # b         # inside a value is NOT a comment
+//
+// Keys and section names are case-sensitive. When a key appears more
+// than once in a section, cfg_get returns the last value. Whitespace
+// around keys, values, and section names is trimmed. Lines that are
+// neither comment, blank, header, nor key=value are ignored by readers
+// and preserved verbatim by cfg_set / cfg_remove.
+
+// --- small string helpers ---
+
+// Trim spaces, tabs, and carriage returns from both ends. (The \r case
+// makes CRLF text read correctly.) Byte-based: UTF-8 content passes
+// through untouched because only ASCII whitespace bytes are cut.
+action cfg_trim(s) {
+    var text = s + ""
+    var start = 0
+    var end = len(text)
+    var scanning = true
+    while scanning and start < end {
+        var c = char_at(text, start)
+        if c == " " or c == "\t" or c == "\r" {
+            start = start + 1
+        } else {
+            scanning = false
+        }
+    }
+    scanning = true
+    while scanning and end > start {
+        var c2 = char_at(text, end - 1)
+        if c2 == " " or c2 == "\t" or c2 == "\r" {
+            end = end - 1
+        } else {
+            scanning = false
+        }
+    }
+    // NOTE: substring's third argument is a LENGTH, not an end index
+    // (verified on 1.8.0: substring("abcde", 2, 2) == "cd").
+    return substring(text, start, end - start)
+}
+
+// ASCII-lowercase copy of s (non-ASCII bytes unchanged).
+action cfg_lower(s) {
+    var text = s + ""
+    var upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    var lower = "abcdefghijklmnopqrstuvwxyz"
+    var out = ""
+    var i = 0
+    while i < len(text) {
+        var c = char_at(text, i)
+        var mapped = c
+        var j = 0
+        while j < 26 {
+            if char_at(upper, j) == c {
+                mapped = char_at(lower, j)
+                j = 26
+            } else {
+                j = j + 1
+            }
+        }
+        out = out + mapped
+        i = i + 1
+    }
+    return out
+}
+
+action cfg_is_digit(c) {
+    var ch = c + ""
+    return ch == "0" or ch == "1" or ch == "2" or ch == "3" or ch == "4" or ch == "5" or ch == "6" or ch == "7" or ch == "8" or ch == "9"
+}
+
+// Strict integer text: optional + or -, then one or more digits, and
+// nothing else. (parse_int alone is lenient about surrounding spaces,
+// so typed getters check the shape first.)
+action cfg_is_int_text(s) {
+    var text = s + ""
+    var i = 0
+    if len(text) > 0 and (char_at(text, 0) == "+" or char_at(text, 0) == "-") {
+        i = 1
+    }
+    if i >= len(text) {
+        return false
+    }
+    while i < len(text) {
+        if !cfg_is_digit(char_at(text, i)) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// Strict decimal number text: optional sign, digits with at most one
+// dot (at least one digit overall, so ".5" and "5." pass but "." does
+// not), and an optional e/E exponent with optional sign and digits.
+// "inf", "nan", hex, underscores, and commas are rejected.
+action cfg_is_float_text(s) {
+    var text = s + ""
+    var n = len(text)
+    var i = 0
+    if i < n and (char_at(text, i) == "+" or char_at(text, i) == "-") {
+        i = i + 1
+    }
+    var digits = 0
+    while i < n and cfg_is_digit(char_at(text, i)) {
+        digits = digits + 1
+        i = i + 1
+    }
+    if i < n and char_at(text, i) == "." {
+        i = i + 1
+        while i < n and cfg_is_digit(char_at(text, i)) {
+            digits = digits + 1
+            i = i + 1
+        }
+    }
+    if digits == 0 {
+        return false
+    }
+    if i < n and (char_at(text, i) == "e" or char_at(text, i) == "E") {
+        i = i + 1
+        if i < n and (char_at(text, i) == "+" or char_at(text, i) == "-") {
+            i = i + 1
+        }
+        var exp_digits = 0
+        while i < n and cfg_is_digit(char_at(text, i)) {
+            exp_digits = exp_digits + 1
+            i = i + 1
+        }
+        if exp_digits == 0 {
+            return false
+        }
+    }
+    return i == n
+}
+
+// --- line model ---
+//
+// Text is handled as an array of lines split on "\n". Text ending in a
+// newline yields a final "" element, so joining the lines with "\n"
+// reproduces the original text exactly, trailing newline included.
+
+action cfg_split_lines(text) {
+    var whole = text + ""
+    var out = [""]
+    remove_at(out, 0)
+    if whole == "" {
+        return out
+    }
+    var parts = split(whole, "\n")
+    var i = 0
+    while i < len(parts) {
+        append(out, parts[i] + "")
+        i = i + 1
+    }
+    return out
+}
+
+action cfg_join_lines(lines) {
+    var pin_lines = ""  // element-type pin
+    if len(lines) > 0 {
+        pin_lines = lines[0]
+    }
+    var out = ""
+    var i = 0
+    while i < len(lines) {
+        if i > 0 {
+            out = out + "\n"
+        }
+        out = out + lines[i]
+        i = i + 1
+    }
+    return out
+}
+
+// True if the line is a [section] header (after trimming). "[]" is not
+// a header: an empty name would collide with the top level.
+action cfg_is_header(line) {
+    var t = cfg_trim(line + "")
+    if len(t) < 3 {
+        return false
+    }
+    return char_at(t, 0) == "[" and char_at(t, len(t) - 1) == "]" and cfg_trim(substring(t, 1, len(t) - 2)) != ""
+}
+
+// Section name of a header line, trimmed. Call only when cfg_is_header.
+action cfg_header_name(line) {
+    var t = cfg_trim(line + "")
+    return cfg_trim(substring(t, 1, len(t) - 2))
+}
+
+// Key of a key=value line, trimmed; "" for comments, blanks, headers,
+// lines without "=", and lines with an empty key.
+action cfg_line_key(line) {
+    var t = cfg_trim(line + "")
+    if t == "" {
+        return ""
+    }
+    var first = char_at(t, 0)
+    if first == "#" or first == ";" {
+        return ""
+    }
+    if cfg_is_header(t) {
+        return ""
+    }
+    var eq = cfg_find_equals(t)
+    if eq < 0 {
+        return ""
+    }
+    return cfg_trim(substring(t, 0, eq))
+}
+
+// Value of a key=value line, trimmed; "" when there is no value.
+// Everything after the first "=" is the value, so values may contain
+// "=" and "#" freely.
+action cfg_line_value(line) {
+    var t = cfg_trim(line + "")
+    var eq = cfg_find_equals(t)
+    if eq < 0 {
+        return ""
+    }
+    return cfg_trim(substring(t, eq + 1, len(t) - eq - 1))
+}
+
+action cfg_find_equals(s) {
+    var text = s + ""
+    var i = 0
+    while i < len(text) {
+        if char_at(text, i) == "=" {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// --- reading ---
+
+// Value of key in section ("" = top level), or "" if absent. If the
+// key appears several times in the section, the last value wins.
+action cfg_get(text, section, key) {
+    var sec = cfg_trim(section + "")
+    var wanted = cfg_trim(key + "")
+    var lines = cfg_split_lines(text + "")
+    var current = ""
+    var result = ""
+    var i = 0
+    while i < len(lines) {
+        var line = lines[i] + ""
+        if cfg_is_header(line) {
+            current = cfg_header_name(line)
+        } else if current == sec and cfg_line_key(line) == wanted and wanted != "" {
+            result = cfg_line_value(line)
+        }
+        i = i + 1
+    }
+    return result
+}
+
+// True if key exists in section, even with an empty value.
+action cfg_has(text, section, key) {
+    var sec = cfg_trim(section + "")
+    var wanted = cfg_trim(key + "")
+    if wanted == "" {
+        return false
+    }
+    var lines = cfg_split_lines(text + "")
+    var current = ""
+    var i = 0
+    while i < len(lines) {
+        var line = lines[i] + ""
+        if cfg_is_header(line) {
+            current = cfg_header_name(line)
+        } else if current == sec and cfg_line_key(line) == wanted {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// cfg_get, but fallback when the key is absent. A present-but-empty
+// value returns "" (not the fallback) — use cfg_has to tell apart.
+action cfg_get_or(text, section, key, fallback) {
+    var fb = fallback + ""
+    if cfg_has(text + "", section + "", key + "") {
+        return cfg_get(text + "", section + "", key + "")
+    }
+    return fb
+}
+
+// Integer value, or fallback when the key is absent or its value is
+// not strictly an integer (sign + digits only: "12x", "1.5", "1 2"
+// all give the fallback).
+action cfg_get_int(text, section, key, fallback) {
+    var fb = fallback + 0
+    if !cfg_has(text + "", section + "", key + "") {
+        return fb
+    }
+    var value = cfg_get(text + "", section + "", key + "")
+    if !cfg_is_int_text(value) {
+        return fb
+    }
+    return parse_int(value)
+}
+
+// Float value, or fallback when absent or not strictly a decimal
+// number (see cfg_is_float_text for the accepted shape). Plain
+// integers like "800" are accepted and read as 800.0.
+action cfg_get_float(text, section, key, fallback) {
+    var fb = fallback + 0.0
+    if !cfg_has(text + "", section + "", key + "") {
+        return fb
+    }
+    var value = cfg_get(text + "", section + "", key + "")
+    if !cfg_is_float_text(value) {
+        return fb
+    }
+    return parse_float(value)
+}
+
+// Bool value: true/false, yes/no, on/off, 1/0, case-insensitive.
+// Anything else (or an absent key) gives the fallback.
+action cfg_get_bool(text, section, key, fallback) {
+    var fb = false
+    if fallback {
+        fb = true
+    }
+    if !cfg_has(text + "", section + "", key + "") {
+        return fb
+    }
+    var value = cfg_lower(cfg_get(text + "", section + "", key + ""))
+    if value == "true" or value == "yes" or value == "on" or value == "1" {
+        return true
+    }
+    if value == "false" or value == "no" or value == "off" or value == "0" {
+        return false
+    }
+    return fb
+}
+
+// Keys present in section ("" = top level), in first-appearance
+// order, each listed once even if duplicated in the text.
+action cfg_keys(text, section) {
+    var sec = cfg_trim(section + "")
+    var lines = cfg_split_lines(text + "")
+    var out = [""]
+    remove_at(out, 0)
+    var current = ""
+    var i = 0
+    while i < len(lines) {
+        var line = lines[i] + ""
+        if cfg_is_header(line) {
+            current = cfg_header_name(line)
+        } else if current == sec {
+            var k = cfg_line_key(line)
+            if k != "" and !cfg_string_in(out, k) {
+                append(out, k)
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Section names in first-appearance order, each once. The top level
+// ("") is not included.
+action cfg_sections(text) {
+    var lines = cfg_split_lines(text + "")
+    var out = [""]
+    remove_at(out, 0)
+    var i = 0
+    while i < len(lines) {
+        var line = lines[i] + ""
+        if cfg_is_header(line) {
+            var name = cfg_header_name(line)
+            if !cfg_string_in(out, name) {
+                append(out, name)
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+action cfg_string_in(xs, v) {
+    var pin_xs = ""  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    var needle = v + ""
+    var i = 0
+    while i < len(xs) {
+        if xs[i] + "" == needle {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// --- writing ---
+//
+// cfg_set and cfg_remove return new text; comments, blank lines, and
+// unrelated lines are preserved. cfg_set output always ends with a
+// newline (extra trailing blank lines already present are kept).
+// cfg_remove returns the original text unchanged when the key is
+// absent, and otherwise preserves the rest line-for-line.
+
+// Set key in section to value, returning the new text.
+// - Key already in the section: its first line is replaced with
+//   "key = value" and any duplicate lines for that key in the section
+//   are removed.
+// - Key absent, section present: the line is added at the end of the
+//   section (before the next header; before trailing blank lines of
+//   the section). With duplicated section headers, the last block is
+//   used. For the top level with sections present, the line goes
+//   before the first header.
+// - Section absent: "[section]" and the line are appended at the end
+//   (with a blank line before the header when the text already has
+//   content).
+// The value is written as given; leading/trailing spaces in it will
+// be trimmed again when read back, and a value containing a newline
+// cannot be represented.
+action cfg_set(text, section, key, value) {
+    var whole = text + ""
+    var sec = cfg_trim(section + "")
+    var wanted = cfg_trim(key + "")
+    var val = value + ""
+    var new_line = wanted + " ="
+    if val != "" {
+        new_line = wanted + " = " + val
+    }
+    var lines = cfg_split_lines(whole)
+
+    // First pass: locate matches and headers.
+    var current = ""
+    var first_match = -1
+    var first_header = -1
+    var last_target_header = -1
+    var i = 0
+    while i < len(lines) {
+        var line = lines[i] + ""
+        if cfg_is_header(line) {
+            if first_header < 0 {
+                first_header = i
+            }
+            current = cfg_header_name(line)
+            if current == sec {
+                last_target_header = i
+            }
+        } else if current == sec and wanted != "" and cfg_line_key(line) == wanted {
+            if first_match < 0 {
+                first_match = i
+            }
+        }
+        i = i + 1
+    }
+
+    var out = [""]
+    remove_at(out, 0)
+
+    if first_match >= 0 {
+        // Replace the first match, drop later duplicates of the key.
+        current = ""
+        i = 0
+        while i < len(lines) {
+            var line2 = lines[i] + ""
+            if cfg_is_header(line2) {
+                current = cfg_header_name(line2)
+                append(out, line2)
+            } else if current == sec and cfg_line_key(line2) == wanted {
+                if i == first_match {
+                    append(out, new_line)
+                }
+            } else {
+                append(out, line2)
+            }
+            i = i + 1
+        }
+    } else {
+        // Work out where the new line(s) go.
+        var insert_at = len(lines)
+        var add_header = false
+        if sec != "" and last_target_header >= 0 {
+            // End of the (last) target section block.
+            insert_at = len(lines)
+            i = last_target_header + 1
+            var searching = true
+            while searching and i < len(lines) {
+                if cfg_is_header(lines[i] + "") {
+                    insert_at = i
+                    searching = false
+                } else {
+                    i = i + 1
+                }
+            }
+            // Step back over the section's trailing blank lines.
+            while insert_at > last_target_header + 1 and cfg_trim(lines[insert_at - 1] + "") == "" {
+                insert_at = insert_at - 1
+            }
+        } else if sec == "" and first_header >= 0 {
+            insert_at = first_header
+            while insert_at > 0 and cfg_trim(lines[insert_at - 1] + "") == "" {
+                insert_at = insert_at - 1
+            }
+        } else {
+            // Append at the end, before the final-newline sentinel.
+            insert_at = len(lines)
+            if insert_at > 0 and lines[insert_at - 1] + "" == "" {
+                insert_at = insert_at - 1
+            }
+            if sec != "" {
+                add_header = true
+            }
+        }
+        i = 0
+        while i < len(lines) {
+            if i == insert_at {
+                if add_header {
+                    if cfg_has_content_before(lines, insert_at) and cfg_trim(lines[insert_at - 1] + "") != "" {
+                        append(out, "")
+                    }
+                    append(out, "[" + sec + "]")
+                }
+                append(out, new_line)
+            }
+            append(out, lines[i] + "")
+            i = i + 1
+        }
+        if insert_at >= len(lines) {
+            if add_header {
+                if cfg_has_content_before(lines, insert_at) and len(lines) > 0 and cfg_trim(lines[len(lines) - 1] + "") != "" {
+                    append(out, "")
+                }
+                append(out, "[" + sec + "]")
+            }
+            append(out, new_line)
+        }
+    }
+
+    // Output always ends with a newline.
+    if len(out) == 0 or out[len(out) - 1] + "" != "" {
+        append(out, "")
+    }
+    return cfg_join_lines(out)
+}
+
+// True if any line before index `upto` is non-blank.
+action cfg_has_content_before(lines, upto) {
+    var pin_lines = ""  // element-type pin
+    if len(lines) > 0 {
+        pin_lines = lines[0]
+    }
+    var limit = upto + 0
+    var i = 0
+    while i < limit and i < len(lines) {
+        if cfg_trim(lines[i] + "") != "" {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Remove every line for key in section, returning the new text.
+// Absent key: the original text, unchanged.
+action cfg_remove(text, section, key) {
+    var whole = text + ""
+    var sec = cfg_trim(section + "")
+    var wanted = cfg_trim(key + "")
+    if wanted == "" or !cfg_has(whole, sec, wanted) {
+        return whole
+    }
+    var lines = cfg_split_lines(whole)
+    var out = [""]
+    remove_at(out, 0)
+    var current = ""
+    var i = 0
+    while i < len(lines) {
+        var line = lines[i] + ""
+        if cfg_is_header(line) {
+            current = cfg_header_name(line)
+            append(out, line)
+        } else if current == sec and cfg_line_key(line) == wanted {
+            // dropped
+            var dropped = line
+        } else {
+            append(out, line)
+        }
+        i = i + 1
+    }
+    return cfg_join_lines(out)
+}
+
+// Smoke-test the package and return true. These literal call sites
+// also pin each action's types, which is what lets this library pass
+// `nexa check` standalone, before any consumer imports it.
+action cfg_self_check() {
+    var sample = "# app\nname = nexa\n[window]\nwidth = 800\nheight = 600\n"
+    assert(cfg_get(sample, "", "name") == "nexa")
+    assert(cfg_get(sample, "window", "width") == "800")
+    assert(cfg_get(sample, "window", "missing") == "")
+    assert(cfg_get_or(sample, "window", "missing", "640") == "640")
+    assert(cfg_has(sample, "window", "width"))
+    assert(!cfg_has(sample, "window", "depth"))
+    assert(cfg_get_int(sample, "window", "width", 640) == 800)
+    assert(cfg_get_int(sample, "window", "missing", 640) == 640)
+    assert(cfg_get_float("scale = 1.5\n", "", "scale", 1.0) == 1.5)
+    assert(cfg_get_float(sample, "window", "missing", 2.5) == 2.5)
+    assert(cfg_get_bool("dark = yes\n", "", "dark", false))
+    assert(!cfg_get_bool("dark = OFF\n", "", "dark", true))
+    assert(cfg_get_bool(sample, "", "missing", true))
+    var updated = cfg_set(sample, "window", "width", "1024")
+    assert(cfg_get(updated, "window", "width") == "1024")
+    var added = cfg_set(sample, "audio", "volume", "7")
+    assert(cfg_get(added, "audio", "volume") == "7")
+    var removed = cfg_remove(sample, "window", "height")
+    assert(!cfg_has(removed, "window", "height"))
+    assert(cfg_has(removed, "window", "width"))
+    var keys = cfg_keys(sample, "window")
+    assert(len(keys) == 2 and keys[0] == "width" and keys[1] == "height")
+    var sections = cfg_sections(sample)
+    assert(len(sections) == 1 and sections[0] == "window")
+    // Helpers, pinned directly as well.
+    assert(cfg_trim("  x \t") == "x")
+    assert(cfg_lower("AbC") == "abc")
+    assert(cfg_is_digit("7") and !cfg_is_digit("x"))
+    assert(cfg_is_int_text("-42") and !cfg_is_int_text("4.2"))
+    assert(cfg_is_float_text("-1.5e3") and !cfg_is_float_text("nan"))
+    assert(cfg_is_header("[window]") and !cfg_is_header("width = 1"))
+    assert(cfg_header_name("[ window ]") == "window")
+    assert(cfg_line_key("width = 800") == "width")
+    assert(cfg_line_key("# width = 800") == "")
+    assert(cfg_line_value("width = 800") == "800")
+    assert(cfg_find_equals("a=b") == 1)
+    assert(cfg_join_lines(cfg_split_lines(sample)) == sample)
+    assert(cfg_string_in(["a", "b"], "b"))
+    assert(cfg_has_content_before(["", "x"], 2))
+    return true
+}

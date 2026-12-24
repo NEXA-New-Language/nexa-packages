@@ -1,0 +1,243 @@
+// color — RGB / HSL / HSV color conversion for NEXA, in pure NEXA.
+//
+// Every public action is prefixed with `color_` because imported action
+// names share one global namespace in NEXA. The struct names Rgb, Hsl
+// and Hsv are taken by this package.
+//
+// Ranges: r/g/b, s/l, s/v are Floats in [0.0, 1.0]; hue h is degrees
+// in [0.0, 360.0]. Constructors assert these ranges.
+//
+// There is no hex support ("#336699"): NEXA has no string parsing or
+// number-to-string conversion yet, so hex cannot be read or written
+// honestly. That arrives with the language's conversion builtins.
+
+struct Rgb { r: Float, g: Float, b: Float }
+struct Hsl { h: Float, s: Float, l: Float }
+struct Hsv { h: Float, s: Float, v: Float }
+
+action color_abs(x) {
+    var v = x + 0.0
+    if v < 0.0 {
+        return 0.0 - v
+    }
+    return v
+}
+
+action color_clamp01(x) {
+    var v = x + 0.0
+    if v < 0.0 {
+        return 0.0
+    }
+    if v > 1.0 {
+        return 1.0
+    }
+    return v
+}
+
+action color_min_float(a, b) {
+    var x = a + 0.0
+    var y = b + 0.0
+    if x < y {
+        return x
+    }
+    return y
+}
+
+action color_max_float(a, b) {
+    var x = a + 0.0
+    var y = b + 0.0
+    if x > y {
+        return x
+    }
+    return y
+}
+
+// Hue in degrees [0, 360) from RGB components, given max component and
+// delta = max - min > 0. Helper for the HSL/HSV conversions.
+action color_hue_degrees(r, g, b, maxv, delta) {
+    var sector = 0.0
+    if maxv == r {
+        sector = ((g - b) / delta) % 6.0
+        if sector < 0.0 {
+            sector = sector + 6.0
+        }
+        return 60.0 * sector
+    }
+    if maxv == g {
+        return 60.0 * ((b - r) / delta + 2.0)
+    }
+    return 60.0 * ((r - g) / delta + 4.0)
+}
+
+// RGB components from hue/chroma/lightness-offset. Helper shared by
+// hsl_to_rgb and hsv_to_rgb: c is chroma, m is added to every channel.
+action color_from_hue_chroma(h, c, m) {
+    var hue = (h + 0.0) % 360.0
+    if hue < 0.0 {
+        hue = hue + 360.0
+    }
+    var x = c * (1.0 - color_abs(((hue / 60.0) % 2.0) - 1.0))
+    var r = 0.0
+    var g = 0.0
+    var b = 0.0
+    if hue < 60.0 {
+        r = c
+        g = x
+    } else if hue < 120.0 {
+        r = x
+        g = c
+    } else if hue < 180.0 {
+        g = c
+        b = x
+    } else if hue < 240.0 {
+        g = x
+        b = c
+    } else if hue < 300.0 {
+        r = x
+        b = c
+    } else {
+        r = c
+        b = x
+    }
+    return Rgb { r: r + m, g: g + m, b: b + m }
+}
+
+// --- Constructors (range-checked) ---
+
+action color_rgb(r, g, b) {
+    assert(r + 0.0 >= 0.0 and r + 0.0 <= 1.0)
+    assert(g + 0.0 >= 0.0 and g + 0.0 <= 1.0)
+    assert(b + 0.0 >= 0.0 and b + 0.0 <= 1.0)
+    return Rgb { r: r + 0.0, g: g + 0.0, b: b + 0.0 }
+}
+
+action color_hsl(h, s, l) {
+    assert(h + 0.0 >= 0.0 and h + 0.0 <= 360.0)
+    assert(s + 0.0 >= 0.0 and s + 0.0 <= 1.0)
+    assert(l + 0.0 >= 0.0 and l + 0.0 <= 1.0)
+    return Hsl { h: h + 0.0, s: s + 0.0, l: l + 0.0 }
+}
+
+action color_hsv(h, s, v) {
+    assert(h + 0.0 >= 0.0 and h + 0.0 <= 360.0)
+    assert(s + 0.0 >= 0.0 and s + 0.0 <= 1.0)
+    assert(v + 0.0 >= 0.0 and v + 0.0 <= 1.0)
+    return Hsv { h: h + 0.0, s: s + 0.0, v: v + 0.0 }
+}
+
+// --- Conversions ---
+
+action color_rgb_to_hsl(c) {
+    var maxv = color_max_float(c.r, color_max_float(c.g, c.b))
+    var minv = color_min_float(c.r, color_min_float(c.g, c.b))
+    var delta = maxv - minv
+    var l = (maxv + minv) / 2.0
+    if delta == 0.0 {
+        return Hsl { h: 0.0, s: 0.0, l: l }
+    }
+    var denom = 1.0 - color_abs(2.0 * l - 1.0)
+    var s = 0.0
+    if denom > 0.0 {
+        s = delta / denom
+    }
+    var h = color_hue_degrees(c.r, c.g, c.b, maxv, delta)
+    return Hsl { h: h, s: color_clamp01(s), l: l }
+}
+
+action color_hsl_to_rgb(c) {
+    var chroma = (1.0 - color_abs(2.0 * c.l - 1.0)) * c.s
+    var m = c.l - chroma / 2.0
+    return color_from_hue_chroma(c.h, chroma, m)
+}
+
+action color_rgb_to_hsv(c) {
+    var maxv = color_max_float(c.r, color_max_float(c.g, c.b))
+    var minv = color_min_float(c.r, color_min_float(c.g, c.b))
+    var delta = maxv - minv
+    if delta == 0.0 {
+        return Hsv { h: 0.0, s: 0.0, v: maxv }
+    }
+    var s = delta / maxv
+    var h = color_hue_degrees(c.r, c.g, c.b, maxv, delta)
+    return Hsv { h: h, s: color_clamp01(s), v: maxv }
+}
+
+action color_hsv_to_rgb(c) {
+    var chroma = c.v * c.s
+    var m = c.v - chroma
+    return color_from_hue_chroma(c.h, chroma, m)
+}
+
+// --- Operations (all return new Rgb values) ---
+
+// Blend a -> b; t is clamped into [0.0, 1.0].
+action color_lerp(a, b, t) {
+    var k = color_clamp01(t)
+    return Rgb {
+        r: a.r + (b.r - a.r) * k,
+        g: a.g + (b.g - a.g) * k,
+        b: a.b + (b.b - a.b) * k
+    }
+}
+
+// Perceived-brightness gray (Rec. 709 luma coefficients).
+action color_grayscale(c) {
+    var y = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+    return Rgb { r: y, g: y, b: y }
+}
+
+// Raise HSL lightness by amount (>= 0), clamped at white.
+action color_lighten(c, amount) {
+    assert(amount + 0.0 >= 0.0)
+    var hsl = color_rgb_to_hsl(c)
+    hsl.l = color_clamp01(hsl.l + amount)
+    return color_hsl_to_rgb(hsl)
+}
+
+// Lower HSL lightness by amount (>= 0), clamped at black.
+action color_darken(c, amount) {
+    assert(amount + 0.0 >= 0.0)
+    var hsl = color_rgb_to_hsl(c)
+    hsl.l = color_clamp01(hsl.l - amount)
+    return color_hsl_to_rgb(hsl)
+}
+
+action color_invert(c) {
+    return Rgb { r: 1.0 - c.r, g: 1.0 - c.g, b: 1.0 - c.b }
+}
+
+// True if every channel differs by at most eps (eps >= 0).
+action color_approx_equal(a, b, eps) {
+    var tolerance = eps + 0.0
+    assert(tolerance >= 0.0)
+    return color_abs(a.r - b.r) <= tolerance and color_abs(a.g - b.g) <= tolerance and color_abs(a.b - b.b) <= tolerance
+}
+
+// Smoke-test the package and return true. Calling every action with
+// struct literals here also pins its struct parameter types (Rgb vs
+// Hsl vs Hsv), which NEXA infers from call sites — without these calls
+// the library would not `nexa check` standalone.
+action color_self_check() {
+    assert(color_abs(color_rgb_to_hsl(Rgb { r: 1.0, g: 0.0, b: 0.0 }).h) <= 0.000000001)
+    assert(color_abs(color_rgb_to_hsl(Rgb { r: 1.0, g: 0.0, b: 0.0 }).s - 1.0) <= 0.000000001)
+    assert(color_abs(color_rgb_to_hsl(Rgb { r: 1.0, g: 0.0, b: 0.0 }).l - 0.5) <= 0.000000001)
+    assert(color_hsl_to_rgb(Hsl { h: 0.0, s: 1.0, l: 0.5 }).r == 1.0)
+    assert(color_hsv_to_rgb(Hsv { h: 0.0, s: 1.0, v: 1.0 }).r == 1.0)
+    assert(color_abs(color_rgb_to_hsv(Rgb { r: 1.0, g: 0.0, b: 0.0 }).v - 1.0) <= 0.000000001)
+    assert(color_lerp(Rgb { r: 0.0, g: 0.0, b: 0.0 }, Rgb { r: 1.0, g: 1.0, b: 1.0 }, 0.5).r == 0.5)
+    assert(color_abs(color_grayscale(Rgb { r: 1.0, g: 0.0, b: 0.0 }).r - 0.2126) <= 0.000000001)
+    assert(color_lighten(Rgb { r: 0.0, g: 0.0, b: 0.0 }, 0.5).r == 0.5)
+    assert(color_darken(Rgb { r: 1.0, g: 1.0, b: 1.0 }, 0.5).r == 0.5)
+    assert(color_invert(Rgb { r: 1.0, g: 0.0, b: 0.0 }).g == 1.0)
+    assert(color_approx_equal(Rgb { r: 1.0, g: 0.0, b: 0.0 }, Rgb { r: 1.0, g: 0.0, b: 0.0 }, 0.000000001))
+    assert(color_rgb(1.0, 0.0, 0.0).r == 1.0)
+    assert(color_hsl(210.0, 0.5, 0.4).h == 210.0)
+    assert(color_hsv(210.0, 0.5, 0.6).v == 0.6)
+    assert(color_clamp01(2.0) == 1.0)
+    assert(color_min_float(1.0, 2.0) == 1.0)
+    assert(color_max_float(1.0, 2.0) == 2.0)
+    assert(color_abs(color_hue_degrees(1.0, 0.0, 0.0, 1.0, 1.0)) <= 0.000000001)
+    assert(color_from_hue_chroma(0.0, 1.0, 0.0).r == 1.0)
+    assert(color_abs(-2.5) == 2.5)
+    return true
+}

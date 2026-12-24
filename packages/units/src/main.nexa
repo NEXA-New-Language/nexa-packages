@@ -1,0 +1,344 @@
+// units — unit conversions for NEXA, in pure NEXA.
+//
+// Every action is prefixed with `unit_` because imported action names
+// share one global namespace in NEXA.
+//
+// All inputs and outputs are Float. Write 3.0, not 3: NEXA has no
+// Int-to-Float conversion, so an Int argument does not type-check.
+//
+// Conversion factors are the exact definitions where one exists:
+//   1 inch = 2.54 cm            1 foot = 0.3048 m
+//   1 mile = 1.609344 km        1 lb   = 0.45359237 kg
+//   1 oz   = 28.349523125 g     1 US gallon = 3.785411784 L
+// Data sizes are 1024-based (1 KB = 1024 bytes), not SI 1000-based.
+
+// True if a and b differ by less than 0.000000001 (absolute). Helper
+// for unit_self_check; Float results of division rarely land exactly.
+action unit_close(a, b) {
+    var diff = (a + 0.0) - (b + 0.0)
+    if diff < 0.0 {
+        diff = 0.0 - diff
+    }
+    return diff < 0.000000001
+}
+
+// --- Temperature ---
+
+action unit_c_to_f(x) {
+    var v = x + 0.0
+    return v * 9.0 / 5.0 + 32.0
+}
+
+action unit_f_to_c(x) {
+    var v = x + 0.0
+    return (v - 32.0) * 5.0 / 9.0
+}
+
+action unit_c_to_k(x) {
+    var v = x + 0.0
+    return v + 273.15
+}
+
+action unit_k_to_c(x) {
+    var v = x + 0.0
+    return v - 273.15
+}
+
+action unit_f_to_k(x) {
+    var v = x + 0.0
+    return (v - 32.0) * 5.0 / 9.0 + 273.15
+}
+
+action unit_k_to_f(x) {
+    var v = x + 0.0
+    return (v - 273.15) * 9.0 / 5.0 + 32.0
+}
+
+// --- Length ---
+
+action unit_m_to_km(x) {
+    var v = x + 0.0
+    return v / 1000.0
+}
+
+action unit_km_to_m(x) {
+    var v = x + 0.0
+    return v * 1000.0
+}
+
+action unit_m_to_cm(x) {
+    var v = x + 0.0
+    return v * 100.0
+}
+
+action unit_cm_to_m(x) {
+    var v = x + 0.0
+    return v / 100.0
+}
+
+action unit_m_to_mm(x) {
+    var v = x + 0.0
+    return v * 1000.0
+}
+
+action unit_mm_to_m(x) {
+    var v = x + 0.0
+    return v / 1000.0
+}
+
+action unit_inch_to_cm(x) {
+    var v = x + 0.0
+    return v * 2.54
+}
+
+action unit_cm_to_inch(x) {
+    var v = x + 0.0
+    return v / 2.54
+}
+
+action unit_feet_to_m(x) {
+    var v = x + 0.0
+    return v * 0.3048
+}
+
+action unit_m_to_feet(x) {
+    var v = x + 0.0
+    return v / 0.3048
+}
+
+action unit_mile_to_km(x) {
+    var v = x + 0.0
+    return v * 1.609344
+}
+
+action unit_km_to_mile(x) {
+    var v = x + 0.0
+    return v / 1.609344
+}
+
+// --- Weight ---
+
+action unit_kg_to_g(x) {
+    var v = x + 0.0
+    return v * 1000.0
+}
+
+action unit_g_to_kg(x) {
+    var v = x + 0.0
+    return v / 1000.0
+}
+
+action unit_kg_to_lb(x) {
+    var v = x + 0.0
+    return v / 0.45359237
+}
+
+action unit_lb_to_kg(x) {
+    var v = x + 0.0
+    return v * 0.45359237
+}
+
+action unit_g_to_oz(x) {
+    var v = x + 0.0
+    return v / 28.349523125
+}
+
+action unit_oz_to_g(x) {
+    var v = x + 0.0
+    return v * 28.349523125
+}
+
+action unit_kg_to_tonne(x) {
+    var v = x + 0.0
+    return v / 1000.0
+}
+
+action unit_tonne_to_kg(x) {
+    var v = x + 0.0
+    return v * 1000.0
+}
+
+// --- Data size (1024-based) ---
+
+action unit_bytes_to_kb(x) {
+    var v = x + 0.0
+    return v / 1024.0
+}
+
+action unit_kb_to_bytes(x) {
+    var v = x + 0.0
+    return v * 1024.0
+}
+
+action unit_kb_to_mb(x) {
+    var v = x + 0.0
+    return v / 1024.0
+}
+
+action unit_mb_to_kb(x) {
+    var v = x + 0.0
+    return v * 1024.0
+}
+
+action unit_mb_to_gb(x) {
+    var v = x + 0.0
+    return v / 1024.0
+}
+
+action unit_gb_to_mb(x) {
+    var v = x + 0.0
+    return v * 1024.0
+}
+
+action unit_bits_to_bytes(x) {
+    var v = x + 0.0
+    return v / 8.0
+}
+
+action unit_bytes_to_bits(x) {
+    var v = x + 0.0
+    return v * 8.0
+}
+
+// --- Time ---
+
+action unit_sec_to_min(x) {
+    var v = x + 0.0
+    return v / 60.0
+}
+
+action unit_min_to_sec(x) {
+    var v = x + 0.0
+    return v * 60.0
+}
+
+action unit_min_to_hour(x) {
+    var v = x + 0.0
+    return v / 60.0
+}
+
+action unit_hour_to_min(x) {
+    var v = x + 0.0
+    return v * 60.0
+}
+
+action unit_hour_to_day(x) {
+    var v = x + 0.0
+    return v / 24.0
+}
+
+action unit_day_to_hour(x) {
+    var v = x + 0.0
+    return v * 24.0
+}
+
+action unit_sec_to_hour(x) {
+    var v = x + 0.0
+    return v / 3600.0
+}
+
+action unit_hour_to_sec(x) {
+    var v = x + 0.0
+    return v * 3600.0
+}
+
+action unit_day_to_week(x) {
+    var v = x + 0.0
+    return v / 7.0
+}
+
+action unit_week_to_day(x) {
+    var v = x + 0.0
+    return v * 7.0
+}
+
+// --- Speed ---
+
+action unit_kmh_to_ms(x) {
+    var v = x + 0.0
+    return v / 3.6
+}
+
+action unit_ms_to_kmh(x) {
+    var v = x + 0.0
+    return v * 3.6
+}
+
+// --- Volume ---
+
+action unit_l_to_ml(x) {
+    var v = x + 0.0
+    return v * 1000.0
+}
+
+action unit_ml_to_l(x) {
+    var v = x + 0.0
+    return v / 1000.0
+}
+
+action unit_l_to_gallon(x) {
+    var v = x + 0.0
+    return v / 3.785411784
+}
+
+action unit_gallon_to_l(x) {
+    var v = x + 0.0
+    return v * 3.785411784
+}
+
+// Smoke-test every action above and return true.
+action unit_self_check() {
+    assert(unit_close(1.0, 1.0))
+    assert(!unit_close(1.0, 2.0))
+    assert(unit_close(unit_c_to_f(100.0), 212.0))
+    assert(unit_close(unit_f_to_c(212.0), 100.0))
+    assert(unit_close(unit_c_to_k(0.0), 273.15))
+    assert(unit_close(unit_k_to_c(273.15), 0.0))
+    assert(unit_close(unit_f_to_k(32.0), 273.15))
+    assert(unit_close(unit_k_to_f(273.15), 32.0))
+    assert(unit_close(unit_m_to_km(1500.0), 1.5))
+    assert(unit_close(unit_km_to_m(1.5), 1500.0))
+    assert(unit_close(unit_m_to_cm(1.5), 150.0))
+    assert(unit_close(unit_cm_to_m(150.0), 1.5))
+    assert(unit_close(unit_m_to_mm(1.5), 1500.0))
+    assert(unit_close(unit_mm_to_m(1500.0), 1.5))
+    assert(unit_close(unit_inch_to_cm(10.0), 25.4))
+    assert(unit_close(unit_cm_to_inch(2.54), 1.0))
+    assert(unit_close(unit_feet_to_m(1.0), 0.3048))
+    assert(unit_close(unit_m_to_feet(0.3048), 1.0))
+    assert(unit_close(unit_mile_to_km(1.0), 1.609344))
+    assert(unit_close(unit_km_to_mile(1.609344), 1.0))
+    assert(unit_close(unit_kg_to_g(1.5), 1500.0))
+    assert(unit_close(unit_g_to_kg(1500.0), 1.5))
+    assert(unit_close(unit_kg_to_lb(0.45359237), 1.0))
+    assert(unit_close(unit_lb_to_kg(1.0), 0.45359237))
+    assert(unit_close(unit_g_to_oz(28.349523125), 1.0))
+    assert(unit_close(unit_oz_to_g(1.0), 28.349523125))
+    assert(unit_close(unit_kg_to_tonne(1500.0), 1.5))
+    assert(unit_close(unit_tonne_to_kg(1.5), 1500.0))
+    assert(unit_close(unit_bytes_to_kb(2048.0), 2.0))
+    assert(unit_close(unit_kb_to_bytes(2.0), 2048.0))
+    assert(unit_close(unit_kb_to_mb(2048.0), 2.0))
+    assert(unit_close(unit_mb_to_kb(2.0), 2048.0))
+    assert(unit_close(unit_mb_to_gb(2048.0), 2.0))
+    assert(unit_close(unit_gb_to_mb(2.0), 2048.0))
+    assert(unit_close(unit_bits_to_bytes(16.0), 2.0))
+    assert(unit_close(unit_bytes_to_bits(2.0), 16.0))
+    assert(unit_close(unit_sec_to_min(90.0), 1.5))
+    assert(unit_close(unit_min_to_sec(1.5), 90.0))
+    assert(unit_close(unit_min_to_hour(90.0), 1.5))
+    assert(unit_close(unit_hour_to_min(1.5), 90.0))
+    assert(unit_close(unit_hour_to_day(36.0), 1.5))
+    assert(unit_close(unit_day_to_hour(1.5), 36.0))
+    assert(unit_close(unit_sec_to_hour(3600.0), 1.0))
+    assert(unit_close(unit_hour_to_sec(1.0), 3600.0))
+    assert(unit_close(unit_day_to_week(14.0), 2.0))
+    assert(unit_close(unit_week_to_day(2.0), 14.0))
+    assert(unit_close(unit_kmh_to_ms(36.0), 10.0))
+    assert(unit_close(unit_ms_to_kmh(10.0), 36.0))
+    assert(unit_close(unit_l_to_ml(1.5), 1500.0))
+    assert(unit_close(unit_ml_to_l(1500.0), 1.5))
+    assert(unit_close(unit_l_to_gallon(3.785411784), 1.0))
+    assert(unit_close(unit_gallon_to_l(1.0), 3.785411784))
+    return true
+}

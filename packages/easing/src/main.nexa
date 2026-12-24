@@ -1,0 +1,213 @@
+// easing — animation easing functions for NEXA, in pure NEXA.
+//
+// Every public action is prefixed with `ease_` because imported action
+// names share one global namespace in NEXA.
+//
+// Each action takes t (progress) and returns eased progress. t is
+// clamped into [0.0, 1.0] first, so out-of-range input is safe. The
+// back family deliberately overshoots outside [0.0, 1.0] in its output
+// (that is the effect); every other family stays inside.
+//
+// NEXA has no trig builtins, so the sine family uses a Taylor-series
+// cosine approximation (accurate to about 1e-10 on [0, pi]). There is no
+// elastic family: it needs sin and a Float exponent, neither of which
+// exists yet.
+
+// Clamp t into [0.0, 1.0]. Helper for every action below.
+action ease_clamp01(t) {
+    var x = t + 0.0
+    if x < 0.0 {
+        return 0.0
+    }
+    if x > 1.0 {
+        return 1.0
+    }
+    return x
+}
+
+// cos(x) for x in [0, pi] by Taylor series through x^20.
+action ease_cos_approx(x) {
+    var v = x + 0.0
+    var x2 = v * v
+    var term = 1.0
+    var total = 1.0
+    var k = 1
+    while k <= 10 {
+        // term *= -x^2 / ((2k-1)(2k)), built from Float literals only:
+        // NEXA has no Int -> Float conversion for the denominator.
+        var denom = 1.0
+        if k == 1 {
+            denom = 2.0
+        }
+        if k == 2 {
+            denom = 12.0
+        }
+        if k == 3 {
+            denom = 30.0
+        }
+        if k == 4 {
+            denom = 56.0
+        }
+        if k == 5 {
+            denom = 90.0
+        }
+        if k == 6 {
+            denom = 132.0
+        }
+        if k == 7 {
+            denom = 182.0
+        }
+        if k == 8 {
+            denom = 240.0
+        }
+        if k == 9 {
+            denom = 306.0
+        }
+        if k == 10 {
+            denom = 380.0
+        }
+        term = term * (0.0 - x2) / denom
+        total = total + term
+        k = k + 1
+    }
+    return total
+}
+
+// True if |a - b| <= 0.000000001. For tests and self-checks.
+action ease_approx_equal(a, b) {
+    var diff = (a + 0.0) - (b + 0.0)
+    if diff < 0.0 {
+        diff = 0.0 - diff
+    }
+    return diff <= 0.000000001
+}
+
+action ease_linear(t) {
+    return ease_clamp01(t)
+}
+
+action ease_quad_in(t) {
+    var x = ease_clamp01(t)
+    return x * x
+}
+
+action ease_quad_out(t) {
+    var x = ease_clamp01(t)
+    return 1.0 - (1.0 - x) * (1.0 - x)
+}
+
+action ease_quad_in_out(t) {
+    var x = ease_clamp01(t)
+    if x < 0.5 {
+        return 2.0 * x * x
+    }
+    var u = 1.0 - x
+    return 1.0 - 2.0 * u * u
+}
+
+action ease_cubic_in(t) {
+    var x = ease_clamp01(t)
+    return x * x * x
+}
+
+action ease_cubic_out(t) {
+    var x = ease_clamp01(t)
+    var u = 1.0 - x
+    return 1.0 - u * u * u
+}
+
+action ease_cubic_in_out(t) {
+    var x = ease_clamp01(t)
+    if x < 0.5 {
+        return 4.0 * x * x * x
+    }
+    var u = 1.0 - x
+    return 1.0 - 4.0 * u * u * u
+}
+
+// 1 - cos(pi/2 * t), via the Taylor cosine above.
+action ease_sine_in(t) {
+    var x = ease_clamp01(t)
+    return 1.0 - ease_cos_approx(1.5707963267948966 * x)
+}
+
+// sin(pi/2 * t) = cos(pi/2 * (1 - t)).
+action ease_sine_out(t) {
+    var x = ease_clamp01(t)
+    return ease_cos_approx(1.5707963267948966 * (1.0 - x))
+}
+
+// (1 - cos(pi * t)) / 2.
+action ease_sine_in_out(t) {
+    var x = ease_clamp01(t)
+    return (1.0 - ease_cos_approx(3.141592653589793 * x)) / 2.0
+}
+
+// Back: pulls back before moving forward. Output goes below 0.
+action ease_back_in(t) {
+    var x = ease_clamp01(t)
+    var s = 1.70158
+    return (s + 1.0) * x * x * x - s * x * x
+}
+
+// Back out: overshoots past 1, then settles.
+action ease_back_out(t) {
+    var x = ease_clamp01(t)
+    var s = 1.70158
+    var u = x - 1.0
+    return 1.0 + (s + 1.0) * u * u * u + s * u * u
+}
+
+action ease_back_in_out(t) {
+    var x = ease_clamp01(t)
+    var s = 1.70158 * 1.525
+    if x < 0.5 {
+        var u = 2.0 * x
+        return ((s + 1.0) * u * u * u - s * u * u) / 2.0
+    }
+    var v = 2.0 * x - 2.0
+    return ((s + 1.0) * v * v * v + s * v * v) / 2.0 + 1.0
+}
+
+// Bounce out: falls and bounces to rest (standard piecewise parabolas).
+action ease_bounce_out(t) {
+    var x = ease_clamp01(t)
+    if x < 0.36363636363636365 {
+        return 7.5625 * x * x
+    }
+    if x < 0.7272727272727273 {
+        var u = x - 0.5454545454545454
+        return 7.5625 * u * u + 0.75
+    }
+    if x < 0.9090909090909091 {
+        var u = x - 0.8181818181818182
+        return 7.5625 * u * u + 0.9375
+    }
+    var u = x - 0.9545454545454546
+    return 7.5625 * u * u + 0.984375
+}
+
+action ease_bounce_in(t) {
+    var x = ease_clamp01(t)
+    return 1.0 - ease_bounce_out(1.0 - x)
+}
+
+action ease_bounce_in_out(t) {
+    var x = ease_clamp01(t)
+    if x < 0.5 {
+        return (1.0 - ease_bounce_out(1.0 - 2.0 * x)) / 2.0
+    }
+    return (1.0 + ease_bounce_out(2.0 * x - 1.0)) / 2.0
+}
+
+// Smoke-test the package and return true.
+action ease_self_check() {
+    assert(ease_linear(0.25) == 0.25)
+    assert(ease_quad_in(0.5) == 0.25)
+    assert(ease_cubic_out(0.0) == 0.0)
+    assert(ease_cubic_out(1.0) == 1.0)
+    assert(ease_approx_equal(ease_sine_out(1.0), 1.0))
+    assert(ease_approx_equal(ease_bounce_out(1.0), 1.0))
+    assert(ease_approx_equal(ease_back_out(0.0), 0.0))
+    return true
+}

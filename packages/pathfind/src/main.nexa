@@ -1,0 +1,312 @@
+// pathfind — grid pathfinding for NEXA, in pure NEXA: breadth-first
+// search (BFS) shortest paths over ASCII maps.
+//
+// Every public action is prefixed with `path_` because imported action
+// names share one global namespace in NEXA.
+//
+// A grid is a [String] of rows. Coordinates are x = column, y = row,
+// with (0, 0) at the top-left. Characters:
+//   '#'        wall
+//   '.' / ' '  free
+//   'S'        start (free), 'G' goal (free)
+// Any other character is also free — only '#' blocks. Movement is
+// 4-directional (no diagonals), every step costs 1, so BFS gives a
+// shortest path in steps.
+//
+// Conventions (fixed by the tests):
+// - Rows may have different lengths; cells past the end of a short row
+//   count as walls, as does everything outside the grid.
+// - ASCII only: cells are bytes (char_at / len are byte-based in
+//   NEXA), so a multi-byte character occupies several cells and will
+//   not behave as one tile.
+// - If 'S' or 'G' appears more than once, the first one in reading
+//   order (top row first, left to right) is used; the others are just
+//   free cells.
+// - Paths are flat [Int] arrays [x0, y0, x1, y1, ...] including both
+//   endpoints. No path (or no S / G) is the empty array; lengths are
+//   steps (edges), so adjacent S and G give 1, and no path gives -1.
+// - When several shortest paths exist, which one you get depends on
+//   the BFS neighbor order; only the length is guaranteed shortest.
+
+// Longest row length in the grid (0 for an empty grid). Ragged rows
+// are allowed; see the header for how short rows are treated.
+action path_width(grid) {
+    var pin_grid = ""
+    if len(grid) > 0 {
+        pin_grid = grid[0]
+    }
+    var w = 0
+    var y = 0
+    while y < len(grid) {
+        if len(grid[y]) > w {
+            w = len(grid[y])
+        }
+        y = y + 1
+    }
+    return w
+}
+
+// Number of rows in the grid.
+action path_height(grid) {
+    var pin_grid = ""
+    if len(grid) > 0 {
+        pin_grid = grid[0]
+    }
+    return len(grid)
+}
+
+// True if (x, y) is a wall: a '#' cell, past the end of a short row,
+// or anywhere outside the grid.
+action path_is_wall(grid, x, y) {
+    var pin_grid = ""
+    if len(grid) > 0 {
+        pin_grid = grid[0]
+    }
+    var cx = x + 0
+    var cy = y + 0
+    if cy < 0 or cy >= len(grid) {
+        return true
+    }
+    var row = grid[cy]
+    if cx < 0 or cx >= len(row) {
+        return true
+    }
+    return char_at(row, cx) == "#"
+}
+
+// True if (x, y) is inside the grid and not a wall. 'S', 'G', '.',
+// ' ', and any other non-'#' character are free.
+action path_is_free(grid, x, y) {
+    var pin_grid = ""
+    if len(grid) > 0 {
+        pin_grid = grid[0]
+    }
+    var cx = x + 0
+    var cy = y + 0
+    return !path_is_wall(grid, cx, cy)
+}
+
+// Shortest path from (sx, sy) to (gx, gy) as a flat [x0, y0, x1, y1,
+// ...] array including both endpoints, or the empty array when there
+// is no path or either endpoint is a wall / outside the grid.
+// Start == goal (on a free cell) gives the one-point path [sx, sy].
+//
+// BFS over flat [Int] arrays: prev_x / prev_y hold each visited cell's
+// predecessor (indexed y * width + x, -1 = unvisited), and the queue
+// is a flat [x, y, x, y, ...] array consumed through a head index, so
+// nothing is O(n) per step and large grids stay linear in cell count.
+action path_find_between(grid, sx, sy, gx, gy) {
+    var pin_grid = ""
+    if len(grid) > 0 {
+        pin_grid = grid[0]
+    }
+    var start_x = sx + 0
+    var start_y = sy + 0
+    var goal_x = gx + 0
+    var goal_y = gy + 0
+    var empty = [0]
+    remove_at(empty, 0)
+    if !path_is_free(grid, start_x, start_y) {
+        return empty
+    }
+    if !path_is_free(grid, goal_x, goal_y) {
+        return empty
+    }
+    var w = path_width(grid)
+    var h = path_height(grid)
+    var total = w * h
+    var prev_x = [0]
+    remove_at(prev_x, 0)
+    var prev_y = [0]
+    remove_at(prev_y, 0)
+    var i = 0
+    while i < total {
+        append(prev_x, -1)
+        append(prev_y, -1)
+        i = i + 1
+    }
+    var queue = [0]
+    remove_at(queue, 0)
+    append(queue, start_x)
+    append(queue, start_y)
+    prev_x[start_y * w + start_x] = start_x
+    prev_y[start_y * w + start_x] = start_y
+    var head = 0
+    var found = false
+    while head < len(queue) and !found {
+        var cx = queue[head]
+        var cy = queue[head + 1]
+        head = head + 2
+        if cx == goal_x and cy == goal_y {
+            found = true
+        } else {
+            var dir = 0
+            while dir < 4 {
+                var nx = cx
+                var ny = cy
+                if dir == 0 {
+                    nx = cx + 1
+                } else if dir == 1 {
+                    nx = cx - 1
+                } else if dir == 2 {
+                    ny = cy + 1
+                } else {
+                    ny = cy - 1
+                }
+                if path_is_free(grid, nx, ny) {
+                    var nidx = ny * w + nx
+                    if prev_x[nidx] == -1 {
+                        prev_x[nidx] = cx
+                        prev_y[nidx] = cy
+                        append(queue, nx)
+                        append(queue, ny)
+                    }
+                }
+                dir = dir + 1
+            }
+        }
+    }
+    if prev_x[goal_y * w + goal_x] == -1 {
+        return empty
+    }
+    // Walk predecessors goal -> start into rev, then reverse pairs.
+    var rev = [0]
+    remove_at(rev, 0)
+    var rx = goal_x
+    var ry = goal_y
+    var done = false
+    while !done {
+        append(rev, rx)
+        append(rev, ry)
+        if rx == start_x and ry == start_y {
+            done = true
+        } else {
+            var ridx = ry * w + rx
+            rx = prev_x[ridx]
+            ry = prev_y[ridx]
+        }
+    }
+    var out = [0]
+    remove_at(out, 0)
+    var j = len(rev) - 2
+    while j >= 0 {
+        append(out, rev[j])
+        append(out, rev[j + 1])
+        j = j - 2
+    }
+    return out
+}
+
+// Steps (edges) from (sx, sy) to (gx, gy), 0 when they are the same
+// free cell, -1 when there is no path or an endpoint is blocked.
+action path_distance_between(grid, sx, sy, gx, gy) {
+    var pin_grid = ""
+    if len(grid) > 0 {
+        pin_grid = grid[0]
+    }
+    var start_x = sx + 0
+    var start_y = sy + 0
+    var goal_x = gx + 0
+    var goal_y = gy + 0
+    var path = path_find_between(grid, start_x, start_y, goal_x, goal_y)
+    if len(path) == 0 {
+        return -1
+    }
+    var steps = 0
+    var i = 2
+    while i < len(path) {
+        steps = steps + 1
+        i = i + 2
+    }
+    return steps
+}
+
+// Shortest path from the first 'S' to the first 'G' (reading order),
+// flat [x0, y0, x1, y1, ...] including both endpoints. Empty array
+// when S or G is missing or no path exists.
+action path_find(grid) {
+    var pin_grid = ""
+    if len(grid) > 0 {
+        pin_grid = grid[0]
+    }
+    var empty = [0]
+    remove_at(empty, 0)
+    var sx = -1
+    var sy = -1
+    var gx = -1
+    var gy = -1
+    var y = 0
+    while y < len(grid) {
+        var row = grid[y]
+        var x = 0
+        while x < len(row) {
+            var ch = char_at(row, x)
+            if ch == "S" and sx == -1 {
+                sx = x
+                sy = y
+            }
+            if ch == "G" and gx == -1 {
+                gx = x
+                gy = y
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    if sx == -1 or gx == -1 {
+        return empty
+    }
+    return path_find_between(grid, sx, sy, gx, gy)
+}
+
+// Steps (edges) from 'S' to 'G'; adjacent S and G give 1. -1 when
+// there is no path or S / G is missing.
+action path_length(grid) {
+    var pin_grid = ""
+    if len(grid) > 0 {
+        pin_grid = grid[0]
+    }
+    var path = path_find(grid)
+    if len(path) == 0 {
+        return -1
+    }
+    var steps = 0
+    var i = 2
+    while i < len(path) {
+        steps = steps + 1
+        i = i + 2
+    }
+    return steps
+}
+
+// True if 'G' is reachable from 'S'.
+action path_reachable(grid) {
+    var pin_grid = ""
+    if len(grid) > 0 {
+        pin_grid = grid[0]
+    }
+    return len(path_find(grid)) > 0
+}
+
+// Smoke-test the package and return true. Calling every action with
+// [String] literals here also pins its grid parameter type, which NEXA
+// infers from call sites — without these calls the library would not
+// `nexa check` standalone.
+action path_self_check() {
+    assert(path_width(["abc", "a"]) == 3)
+    assert(path_height(["abc", "a"]) == 2)
+    assert(path_is_wall(["#."], 0, 0))
+    assert(path_is_wall(["#."], 5, 0))
+    assert(path_is_free(["#."], 1, 0))
+    assert(len(path_find(["S.G"])) == 6)
+    assert(path_find(["S.G"])[0] == 0)
+    assert(path_find(["S.G"])[4] == 2)
+    assert(path_length(["S.G"]) == 2)
+    assert(path_length(["S#G"]) == -1)
+    assert(path_reachable(["S.G"]))
+    assert(!path_reachable(["S#G"]))
+    assert(len(path_find_between(["...", "..."], 0, 0, 2, 1)) == 8)
+    assert(path_distance_between(["...", "..."], 0, 0, 2, 1) == 3)
+    assert(path_distance_between(["..."], 1, 0, 1, 0) == 0)
+    return true
+}

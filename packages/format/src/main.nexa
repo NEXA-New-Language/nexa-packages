@@ -1,0 +1,414 @@
+// format — display formatting for NEXA, in pure NEXA.
+//
+// Every action is prefixed with `fmt_` because imported action names
+// share one global namespace in NEXA.
+//
+// The point of this package: printing a Float directly gives you the
+// raw binary value (0.1 + 0.2 prints as 0.30000000000000004). These
+// actions produce the text a human expects instead: fixed decimals,
+// thousands separators, money, byte sizes, durations, percents.
+//
+// Rounding is half away from zero on the absolute value, applied to
+// the binary Float actually stored (see README for the honest limits,
+// e.g. 1.005 is stored slightly below 1.005 and rounds down).
+//
+// NEXA has no Int <-> Float conversion builtin, so this file converts
+// via parse_float(to_string(n)) where needed and does its own floor
+// by binary decomposition (fmt_floor_nonneg).
+
+// decimals clamped into 0..10.
+action fmt_clamp_decimals(decimals) {
+    var d = decimals + 0
+    if d < 0 {
+        d = 0
+    }
+    if d > 10 {
+        d = 10
+    }
+    return d
+}
+
+// 10^d as a Float, d >= 0 small.
+action fmt_pow10_float(d) {
+    var n = d + 0
+    var out = 1.0
+    var i = 0
+    while i < n {
+        out = out * 10.0
+        i = i + 1
+    }
+    return out
+}
+
+// floor(x) for x >= 0, as a Float, by binary decomposition:
+// find the largest power of two <= x, then greedily subtract.
+// About 2*log2(x) iterations — never a subtract-one loop, so large
+// values stay fast. Exact for x < 2^53.
+action fmt_floor_nonneg(x) {
+    var v = x + 0.0
+    if v < 1.0 {
+        return 0.0
+    }
+    var place = 1.0
+    while place * 2.0 <= v {
+        place = place * 2.0
+    }
+    var result = 0.0
+    var rest = v
+    while place >= 1.0 {
+        if rest >= place {
+            rest = rest - place
+            result = result + place
+        }
+        place = place / 2.0
+    }
+    return result
+}
+
+// |x| * 10^d rounded to a whole number (half away from zero),
+// returned as an integer-valued Float. Exact while the result
+// stays below about 9e15.
+action fmt_rounded_scaled_abs(x, d) {
+    var v = x + 0.0
+    var places = d + 0
+    if v < 0.0 {
+        v = 0.0 - v
+    }
+    return fmt_floor_nonneg(v * fmt_pow10_float(places) + 0.5)
+}
+
+// "-" if x is negative AND still nonzero after rounding to d
+// decimals, else "". This is why fmt_fixed(-0.001, 2) is "0.00",
+// not "-0.00".
+action fmt_sign_prefix(x, d) {
+    var v = x + 0.0
+    var places = d + 0
+    if v < 0.0 and fmt_rounded_scaled_abs(v, places) > 0.0 {
+        return "-"
+    }
+    return ""
+}
+
+// One digit character for an integer-valued Float in 0..9.
+action fmt_digit_char(digit) {
+    var v = digit + 0.0
+    if v == 0.0 {
+        return "0"
+    }
+    if v == 1.0 {
+        return "1"
+    }
+    if v == 2.0 {
+        return "2"
+    }
+    if v == 3.0 {
+        return "3"
+    }
+    if v == 4.0 {
+        return "4"
+    }
+    if v == 5.0 {
+        return "5"
+    }
+    if v == 6.0 {
+        return "6"
+    }
+    if v == 7.0 {
+        return "7"
+    }
+    if v == 8.0 {
+        return "8"
+    }
+    return "9"
+}
+
+// Decimal digits of an integer-valued Float f >= 0, e.g. 1234.0 ->
+// "1234". Done digit by digit instead of via to_string, so the
+// result never depends on how Floats happen to print.
+action fmt_float_int_digits(f) {
+    var v = f + 0.0
+    if v < 1.0 {
+        return "0"
+    }
+    var out = ""
+    while v >= 1.0 {
+        var q = fmt_floor_nonneg(v / 10.0)
+        var digit = v - q * 10.0
+        out = fmt_digit_char(digit) + out
+        v = q
+    }
+    return out
+}
+
+// Insert thousands separators into a digit string with no sign:
+// "1234567" -> "1,234,567".
+action fmt_group_digits(digits) {
+    var s = digits + ""
+    var out = ""
+    var i = 0
+    while i < len(s) {
+        if i > 0 {
+            var remaining = len(s) - i
+            if remaining % 3 == 0 {
+                out = out + ","
+            }
+        }
+        out = out + char_at(s, i)
+        i = i + 1
+    }
+    return out
+}
+
+// |x| rounded to d decimals, no sign. use_commas is 1 to group the
+// integer part with thousands separators, 0 for plain digits.
+action fmt_fixed_abs(x, d, use_commas) {
+    var v = x + 0.0
+    var places = fmt_clamp_decimals(d + 0)
+    var commas = use_commas + 0
+    var digits = fmt_float_int_digits(fmt_rounded_scaled_abs(v, places))
+    // Pad so there is at least one integer digit before the point.
+    while len(digits) <= places {
+        digits = "0" + digits
+    }
+    var int_part = substring(digits, 0, len(digits) - places)
+    if commas == 1 {
+        int_part = fmt_group_digits(int_part)
+    }
+    if places == 0 {
+        return int_part
+    }
+    var frac_part = substring(digits, len(digits) - places, len(digits))
+    return int_part + "." + frac_part
+}
+
+// Int with thousands separators: 1234567 -> "1,234,567",
+// -1234 -> "-1,234", 0 -> "0". Works for every Int value,
+// including the most negative one (digits come from to_string,
+// never from negating the value).
+action fmt_int(n) {
+    var v = n + 0
+    var s = to_string(v)
+    if char_at(s, 0) == "-" {
+        return "-" + fmt_group_digits(substring(s, 1, len(s)))
+    }
+    return fmt_group_digits(s)
+}
+
+// Float with exactly `decimals` digits after the point, rounded
+// half away from zero. decimals is clamped into 0..10.
+// fmt_fixed(0.1 + 0.2, 2) -> "0.30", fmt_fixed(2.5, 0) -> "3",
+// fmt_fixed(-2.5, 0) -> "-3", fmt_fixed(1.0, 2) -> "1.00".
+// No thousands separators (fmt_money_float adds those).
+// Exact while |x| * 10^decimals stays below about 9e15.
+// NaN / infinity are undefined.
+action fmt_fixed(x, decimals) {
+    var v = x + 0.0
+    var d = fmt_clamp_decimals(decimals + 0)
+    return fmt_sign_prefix(v, d) + fmt_fixed_abs(v, d, 0)
+}
+
+// Money from an Int amount: symbol + grouped digits. The minus
+// sign comes before the symbol: fmt_money(-1234, "¥") -> "-¥1,234".
+action fmt_money(amount, symbol) {
+    var v = amount + 0
+    var sym = symbol + ""
+    var grouped = fmt_int(v)
+    if char_at(grouped, 0) == "-" {
+        return "-" + sym + substring(grouped, 1, len(grouped))
+    }
+    return sym + grouped
+}
+
+// Money from a Float amount: grouped integer part + exactly
+// `decimals` fraction digits (clamped 0..10), rounded half away
+// from zero, carry included: fmt_money_float(999.999, "$", 2) is
+// "$1,000.00". Minus sign before the symbol, and dropped when the
+// amount rounds to zero.
+action fmt_money_float(amount, symbol, decimals) {
+    var v = amount + 0.0
+    var sym = symbol + ""
+    var d = fmt_clamp_decimals(decimals + 0)
+    return fmt_sign_prefix(v, d) + sym + fmt_fixed_abs(v, d, 1)
+}
+
+// Byte count in 1024-based units with one decimal:
+// 512 -> "512 B", 1536 -> "1.5 KB", 1048576 -> "1.0 MB".
+// Units are B/KB/MB/GB/TB/PB and stop at PB (larger values just
+// get bigger PB numbers). Negatives keep their sign. A value that
+// rounds up to 1024.0 of one unit is promoted to 1.0 of the next.
+action fmt_bytes(n) {
+    var v = n + 0
+    var units = ["B", "KB", "MB", "GB", "TB", "PB"]
+    var value = parse_float(to_string(v))
+    var sign = ""
+    if value < 0.0 {
+        sign = "-"
+        value = 0.0 - value
+    }
+    var idx = 0
+    while value >= 1024.0 and idx < 5 {
+        value = value / 1024.0
+        idx = idx + 1
+    }
+    if idx == 0 {
+        return to_string(v) + " B"
+    }
+    if fmt_fixed_abs(value, 1, 0) == "1024.0" and idx < 5 {
+        value = value / 1024.0
+        idx = idx + 1
+    }
+    return sign + fmt_fixed_abs(value, 1, 0) + " " + units[idx]
+}
+
+// Clock form: 45 -> "0:45", 125 -> "2:05", 3661 -> "1:01:01".
+// Hours are shown only from one hour up and keep counting past 24
+// (90061 -> "25:01:01"); there is no day field. Negative durations
+// get a leading "-": -125 -> "-2:05".
+action fmt_duration(seconds) {
+    var total = seconds + 0
+    var sign = ""
+    if total < 0 {
+        sign = "-"
+        total = 0 - total
+    }
+    var s = total % 60
+    if total < 3600 {
+        var m = total / 60
+        return sign + to_string(m) + ":" + fmt_pad_zero(s, 2)
+    }
+    var h = total / 3600
+    var mins = (total % 3600) / 60
+    return sign + to_string(h) + ":" + fmt_pad_zero(mins, 2) + ":" + fmt_pad_zero(s, 2)
+}
+
+// Short form with the two largest units, truncating (never
+// rounding) the rest: 45 -> "45s", 125 -> "2m 5s",
+// 3661 -> "1h 1m", 90061 -> "1d 1h", 0 -> "0s".
+// A zero second unit is omitted (3600 -> "1h", 86400 -> "1d"), so
+// 3601 is "1h" — the stray second is truncated away.
+// Negative durations get a leading "-".
+action fmt_duration_short(seconds) {
+    var total = seconds + 0
+    var sign = ""
+    if total < 0 {
+        sign = "-"
+        total = 0 - total
+    }
+    var d = total / 86400
+    var h = (total % 86400) / 3600
+    var m = (total % 3600) / 60
+    var s = total % 60
+    if d > 0 {
+        if h > 0 {
+            return sign + to_string(d) + "d " + to_string(h) + "h"
+        }
+        return sign + to_string(d) + "d"
+    }
+    if h > 0 {
+        if m > 0 {
+            return sign + to_string(h) + "h " + to_string(m) + "m"
+        }
+        return sign + to_string(h) + "h"
+    }
+    if m > 0 {
+        if s > 0 {
+            return sign + to_string(m) + "m " + to_string(s) + "s"
+        }
+        return sign + to_string(m) + "m"
+    }
+    return sign + to_string(s) + "s"
+}
+
+// Ratio as a percent: fmt_percent(0.1234, 1) -> "12.3%",
+// fmt_percent(1.0, 0) -> "100%". decimals clamped 0..10, rounding
+// half away from zero, minus dropped when it rounds to zero.
+action fmt_percent(ratio, decimals) {
+    var v = ratio + 0.0
+    var d = fmt_clamp_decimals(decimals + 0)
+    return fmt_fixed(v * 100.0, d) + "%"
+}
+
+// Zero-pad the digit part to `width` digits; the sign stays
+// outside the padding: fmt_pad_zero(7, 3) -> "007",
+// fmt_pad_zero(-7, 3) -> "-007", fmt_pad_zero(1234, 2) -> "1234"
+// (already wider than width: unchanged). width is clamped 0..100.
+action fmt_pad_zero(n, width) {
+    var v = n + 0
+    var w = width + 0
+    if w < 0 {
+        w = 0
+    }
+    if w > 100 {
+        w = 100
+    }
+    var s = to_string(v)
+    var sign = ""
+    var digits = s
+    if char_at(s, 0) == "-" {
+        sign = "-"
+        digits = substring(s, 1, len(s))
+    }
+    while len(digits) < w {
+        digits = "0" + digits
+    }
+    return sign + digits
+}
+
+// Explicit sign for positives: 5 -> "+5", -5 -> "-5", 0 -> "0".
+action fmt_signed(n) {
+    var v = n + 0
+    if v > 0 {
+        return "+" + to_string(v)
+    }
+    return to_string(v)
+}
+
+// Smoke-test the package and return true. These literal call sites
+// also pin each action's parameter types, which is what lets this
+// library pass `nexa check` standalone, before any consumer
+// imports it.
+action fmt_self_check() {
+    assert(fmt_int(1234567) == "1,234,567")
+    assert(fmt_int(-1234) == "-1,234")
+    assert(fmt_int(0) == "0")
+    assert(fmt_fixed(0.1 + 0.2, 2) == "0.30")
+    assert(fmt_fixed(2.5, 0) == "3")
+    assert(fmt_fixed(-2.5, 0) == "-3")
+    assert(fmt_fixed(1234.567, 2) == "1234.57")
+    assert(fmt_fixed(1.0, 2) == "1.00")
+    assert(fmt_money(-1234, "¥") == "-¥1,234")
+    assert(fmt_money(1234567, "$") == "$1,234,567")
+    assert(fmt_money_float(1234567.891, "$", 2) == "$1,234,567.89")
+    assert(fmt_money_float(999.999, "$", 2) == "$1,000.00")
+    assert(fmt_bytes(512) == "512 B")
+    assert(fmt_bytes(1536) == "1.5 KB")
+    assert(fmt_bytes(1048576) == "1.0 MB")
+    assert(fmt_duration(45) == "0:45")
+    assert(fmt_duration(125) == "2:05")
+    assert(fmt_duration(3661) == "1:01:01")
+    assert(fmt_duration_short(45) == "45s")
+    assert(fmt_duration_short(125) == "2m 5s")
+    assert(fmt_duration_short(3661) == "1h 1m")
+    assert(fmt_duration_short(90061) == "1d 1h")
+    assert(fmt_duration_short(0) == "0s")
+    assert(fmt_percent(0.1234, 1) == "12.3%")
+    assert(fmt_percent(1.0, 0) == "100%")
+    assert(fmt_pad_zero(7, 3) == "007")
+    assert(fmt_pad_zero(-7, 3) == "-007")
+    assert(fmt_pad_zero(1234, 2) == "1234")
+    assert(fmt_signed(5) == "+5")
+    assert(fmt_signed(-5) == "-5")
+    assert(fmt_signed(0) == "0")
+    // Internal helpers, pinned the same way.
+    assert(fmt_clamp_decimals(99) == 10)
+    assert(fmt_clamp_decimals(-1) == 0)
+    assert(fmt_pow10_float(3) == 1000.0)
+    assert(fmt_floor_nonneg(9.99) == 9.0)
+    assert(fmt_rounded_scaled_abs(-2.5, 0) == 3.0)
+    assert(fmt_sign_prefix(-1.5, 0) == "-")
+    assert(fmt_digit_char(7.0) == "7")
+    assert(fmt_float_int_digits(1234.0) == "1234")
+    assert(fmt_group_digits("1234567") == "1,234,567")
+    assert(fmt_fixed_abs(1234.5, 1, 1) == "1,234.5")
+    return true
+}

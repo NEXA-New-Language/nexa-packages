@@ -1,0 +1,64 @@
+// Tests for the color package. Run with: nexa test
+import "../src/main.nexa"
+
+assert(color_self_check())
+
+var eps = 0.000001
+
+// Primary colors and gray
+var red_hsl = color_rgb_to_hsl(color_rgb(1.0, 0.0, 0.0))
+assert(color_abs(red_hsl.h - 0.0) <= eps)
+assert(color_abs(red_hsl.s - 1.0) <= eps)
+assert(color_abs(red_hsl.l - 0.5) <= eps)
+var green_hsl = color_rgb_to_hsl(color_rgb(0.0, 1.0, 0.0))
+assert(color_abs(green_hsl.h - 120.0) <= eps)
+var blue_hsl = color_rgb_to_hsl(color_rgb(0.0, 0.0, 1.0))
+assert(color_abs(blue_hsl.h - 240.0) <= eps)
+var gray_hsl = color_rgb_to_hsl(color_rgb(0.5, 0.5, 0.5))
+assert(gray_hsl.s == 0.0)
+assert(color_abs(gray_hsl.l - 0.5) <= eps)
+
+// Known value: rgb(0.2, 0.4, 0.6) is hsl(210, 0.5, 0.4)
+var steel = color_rgb_to_hsl(color_rgb(0.2, 0.4, 0.6))
+assert(color_abs(steel.h - 210.0) <= eps)
+assert(color_abs(steel.s - 0.5) <= eps)
+assert(color_abs(steel.l - 0.4) <= eps)
+assert(color_approx_equal(color_hsl_to_rgb(color_hsl(210.0, 0.5, 0.4)), color_rgb(0.2, 0.4, 0.6), eps))
+
+// HSV known values and round trips
+var steel_hsv = color_rgb_to_hsv(color_rgb(0.2, 0.4, 0.6))
+assert(color_abs(steel_hsv.h - 210.0) <= eps)
+assert(color_abs(steel_hsv.v - 0.6) <= eps)
+assert(color_abs(steel_hsv.s - 0.6666666666666666) <= eps)
+assert(color_approx_equal(color_hsv_to_rgb(steel_hsv), color_rgb(0.2, 0.4, 0.6), eps))
+var black_hsv = color_rgb_to_hsv(color_rgb(0.0, 0.0, 0.0))
+assert(black_hsv.v == 0.0 and black_hsv.s == 0.0)
+assert(color_approx_equal(color_hsl_to_rgb(color_hsl(0.0, 0.0, 1.0)), color_rgb(1.0, 1.0, 1.0), eps))
+assert(color_approx_equal(color_hsl_to_rgb(color_hsl(360.0, 1.0, 0.5)), color_rgb(1.0, 0.0, 0.0), eps))
+
+// Round trip a spread of colors through HSL and HSV
+var samples = [color_rgb(0.1, 0.9, 0.3), color_rgb(0.9, 0.5, 0.1), color_rgb(0.3, 0.3, 0.9)]
+var i = 0
+while i < len(samples) {
+    var c = samples[i]
+    assert(color_approx_equal(color_hsl_to_rgb(color_rgb_to_hsl(c)), c, eps))
+    assert(color_approx_equal(color_hsv_to_rgb(color_rgb_to_hsv(c)), c, eps))
+    i = i + 1
+}
+
+// lerp / grayscale / lighten / darken / invert
+var black = color_rgb(0.0, 0.0, 0.0)
+var white = color_rgb(1.0, 1.0, 1.0)
+assert(color_approx_equal(color_lerp(black, white, 0.5), color_rgb(0.5, 0.5, 0.5), eps))
+assert(color_approx_equal(color_lerp(black, white, 2.0), white, eps))
+assert(color_approx_equal(color_lerp(black, white, -1.0), black, eps))
+var gray = color_grayscale(color_rgb(1.0, 0.0, 0.0))
+assert(color_abs(gray.r - 0.2126) <= eps)
+assert(gray.r == gray.g and gray.g == gray.b)
+assert(color_approx_equal(color_lighten(black, 0.5), color_rgb(0.5, 0.5, 0.5), eps))
+assert(color_approx_equal(color_lighten(white, 0.5), white, eps))
+assert(color_approx_equal(color_darken(white, 0.5), color_rgb(0.5, 0.5, 0.5), eps))
+assert(color_approx_equal(color_darken(black, 0.5), black, eps))
+assert(color_approx_equal(color_invert(color_rgb(0.25, 0.5, 1.0)), color_rgb(0.75, 0.5, 0.0), eps))
+
+print("all color tests passed")

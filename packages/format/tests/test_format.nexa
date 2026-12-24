@@ -1,0 +1,113 @@
+// Tests for the format package. Run with: nexa test
+import "../src/main.nexa"
+
+assert(fmt_self_check())
+
+// fmt_int: grouping, sign, zero, boundaries
+assert(fmt_int(0) == "0")
+assert(fmt_int(7) == "7")
+assert(fmt_int(999) == "999")
+assert(fmt_int(1000) == "1,000")
+assert(fmt_int(1234567) == "1,234,567")
+assert(fmt_int(-1) == "-1")
+assert(fmt_int(-1234) == "-1,234")
+assert(fmt_int(-1000000) == "-1,000,000")
+
+// fmt_fixed: raw-float cleanup, rounding half away from zero,
+// zero padding, decimals clamping, negative-zero handling
+assert(fmt_fixed(0.1 + 0.2, 2) == "0.30")
+assert(fmt_fixed(2.5, 0) == "3")
+assert(fmt_fixed(-2.5, 0) == "-3")
+assert(fmt_fixed(2.4, 0) == "2")
+assert(fmt_fixed(-2.4, 0) == "-2")
+assert(fmt_fixed(0.125, 2) == "0.13")
+assert(fmt_fixed(1234.567, 2) == "1234.57")
+assert(fmt_fixed(1.0, 2) == "1.00")
+assert(fmt_fixed(0.0, 3) == "0.000")
+assert(fmt_fixed(0.001, 2) == "0.00")
+assert(fmt_fixed(-0.001, 2) == "0.00")
+assert(fmt_fixed(9.999, 2) == "10.00")
+assert(fmt_fixed(1.5, -3) == "2")
+assert(fmt_fixed(1.0, 99) == "1.0000000000")
+assert(fmt_fixed(1234567890123.0, 0) == "1234567890123")
+// 1.005 is stored slightly below 1.005, so it rounds down. This is
+// the documented binary-float behavior, pinned here on purpose.
+assert(fmt_fixed(1.005, 2) == "1.00")
+
+// fmt_money / fmt_money_float: sign before symbol, carry on round
+assert(fmt_money(0, "$") == "$0")
+assert(fmt_money(1234567, "$") == "$1,234,567")
+assert(fmt_money(-1234, "¥") == "-¥1,234")
+assert(fmt_money_float(1234567.891, "$", 2) == "$1,234,567.89")
+assert(fmt_money_float(999.999, "$", 2) == "$1,000.00")
+assert(fmt_money_float(-999.999, "$", 2) == "-$1,000.00")
+assert(fmt_money_float(0.0, "¥", 0) == "¥0")
+assert(fmt_money_float(-0.001, "$", 2) == "$0.00")
+assert(fmt_money_float(12.5, "", 1) == "12.5")
+
+// fmt_bytes: B stays integer, 1024-based, promotion on round-up,
+// negatives, PB cap
+assert(fmt_bytes(0) == "0 B")
+assert(fmt_bytes(512) == "512 B")
+assert(fmt_bytes(1023) == "1023 B")
+assert(fmt_bytes(1024) == "1.0 KB")
+assert(fmt_bytes(1536) == "1.5 KB")
+assert(fmt_bytes(1048576) == "1.0 MB")
+assert(fmt_bytes(1048575) == "1.0 MB")
+assert(fmt_bytes(1073741824) == "1.0 GB")
+assert(fmt_bytes(-512) == "-512 B")
+assert(fmt_bytes(-1536) == "-1.5 KB")
+assert(fmt_bytes(1125899906842624) == "1.0 PB")
+assert(fmt_bytes(1152921504606846975) == "1024.0 PB")
+
+// fmt_duration: clock form, padding, past 24h, negatives
+assert(fmt_duration(0) == "0:00")
+assert(fmt_duration(45) == "0:45")
+assert(fmt_duration(125) == "2:05")
+assert(fmt_duration(3599) == "59:59")
+assert(fmt_duration(3600) == "1:00:00")
+assert(fmt_duration(3661) == "1:01:01")
+assert(fmt_duration(90061) == "25:01:01")
+assert(fmt_duration(-45) == "-0:45")
+assert(fmt_duration(-125) == "-2:05")
+assert(fmt_duration(-3661) == "-1:01:01")
+
+// fmt_duration_short: two largest units, truncation, zero units
+assert(fmt_duration_short(0) == "0s")
+assert(fmt_duration_short(45) == "45s")
+assert(fmt_duration_short(60) == "1m")
+assert(fmt_duration_short(125) == "2m 5s")
+assert(fmt_duration_short(3600) == "1h")
+assert(fmt_duration_short(3601) == "1h")
+assert(fmt_duration_short(3661) == "1h 1m")
+assert(fmt_duration_short(86400) == "1d")
+assert(fmt_duration_short(90061) == "1d 1h")
+assert(fmt_duration_short(-125) == "-2m 5s")
+
+// fmt_percent
+assert(fmt_percent(0.0, 1) == "0.0%")
+assert(fmt_percent(0.1234, 1) == "12.3%")
+assert(fmt_percent(1.0, 0) == "100%")
+assert(fmt_percent(1.5, 0) == "150%")
+assert(fmt_percent(-0.25, 1) == "-25.0%")
+assert(fmt_percent(0.00001, 2) == "0.00%")
+assert(fmt_percent(-0.00001, 2) == "0.00%")
+
+// fmt_pad_zero: sign outside padding, wider-than-width unchanged,
+// width clamping
+assert(fmt_pad_zero(0, 3) == "000")
+assert(fmt_pad_zero(7, 3) == "007")
+assert(fmt_pad_zero(-7, 3) == "-007")
+assert(fmt_pad_zero(1234, 2) == "1234")
+assert(fmt_pad_zero(-1234, 2) == "-1234")
+assert(fmt_pad_zero(7, 0) == "7")
+assert(fmt_pad_zero(7, -5) == "7")
+assert(len(fmt_pad_zero(7, 999)) == 100)
+
+// fmt_signed
+assert(fmt_signed(5) == "+5")
+assert(fmt_signed(-5) == "-5")
+assert(fmt_signed(0) == "0")
+assert(fmt_signed(1234567) == "+1234567")
+
+print("all format tests passed")

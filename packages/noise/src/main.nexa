@@ -1,0 +1,235 @@
+// noise — deterministic value noise for NEXA, in pure NEXA.
+//
+// Every public action is prefixed with `noise_` because imported action
+// names share one global namespace in NEXA.
+//
+// Value noise: each integer lattice point gets a pseudo-random value
+// in [0.0, 1.0) from a seed, and points between lattice points are
+// smoothstep-interpolated. Same seed + same coordinates -> same value,
+// on every platform. fbm sums octaves at doubling frequency and
+// halving amplitude, normalized back into [0.0, 1.0).
+//
+// NEXA has no bitwise operators, so the lattice hash is modular
+// arithmetic: combine seed/coords modulo 2^31, then run three LCG
+// mixing steps (the random package's constants). Multiplication stays
+// under the Int limit (about 2.37e18 < 9.22e18). This is a visual
+// noise hash, not a cryptographic one.
+//
+// Coordinates are Floats; |x| and |y| must be below 1e9 (asserted in
+// noise_floor_to_int). For terrain-like use, scale coordinates down
+// (e.g. noise_fbm2(seed, x * 0.01, y * 0.01, 4)).
+
+// Floor modulo for b > 0: result always in [0, b).
+action noise_floor_mod(a, b) {
+    var x = a + 0
+    var d = b + 0
+    assert(d > 0)
+    var r = x % d
+    if r < 0 {
+        r = r + d
+    }
+    return r
+}
+
+// Convert an Int to the equal Float (digit extraction; NEXA has no
+// Int -> Float builtin). Exact for |n| <= 2^53.
+action noise_int_to_float(n) {
+    var digits = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
+    var v = n + 0
+    var sign = 1.0
+    if v < 0 {
+        sign = -1.0
+        v = 0 - v
+    }
+    var result = 0.0
+    var place = 1.0
+    while v > 0 {
+        result = result + digits[v % 10] * place
+        place = place * 10.0
+        v = v / 10
+    }
+    return sign * result
+}
+
+// Floor of a Float as an Int, for |x| < 1e9. NEXA has no Float -> Int
+// conversion, so the integer part is extracted digit by digit.
+action noise_floor_to_int(x) {
+    var v = x + 0.0
+    assert(v > -1000000000.0 and v < 1000000000.0)
+    var frac = v % 1.0
+    var intpart = v - frac
+    if v < 0.0 and frac != 0.0 {
+        intpart = intpart - 1.0
+    }
+    var sign = 1
+    var mag = intpart
+    if mag < 0.0 {
+        sign = -1
+        mag = 0.0 - mag
+    }
+    var result = 0
+    var place = 1
+    while mag >= 1.0 {
+        var digit_float = mag % 10.0
+        var digit = 0
+        if digit_float == 1.0 {
+            digit = 1
+        }
+        if digit_float == 2.0 {
+            digit = 2
+        }
+        if digit_float == 3.0 {
+            digit = 3
+        }
+        if digit_float == 4.0 {
+            digit = 4
+        }
+        if digit_float == 5.0 {
+            digit = 5
+        }
+        if digit_float == 6.0 {
+            digit = 6
+        }
+        if digit_float == 7.0 {
+            digit = 7
+        }
+        if digit_float == 8.0 {
+            digit = 8
+        }
+        if digit_float == 9.0 {
+            digit = 9
+        }
+        result = result + digit * place
+        place = place * 10
+        mag = (mag - digit_float) / 10.0
+    }
+    return sign * result
+}
+
+// One LCG mixing step modulo 2^31. Helper.
+action noise_mix_state(h) {
+    return (1103515245 * (h + 0) + 12345) % 2147483648
+}
+
+// Hash of a 1D lattice point: Float in [0.0, 1.0).
+action noise_hash1(seed, xi) {
+    var h = noise_floor_mod(seed, 2147483648)
+    h = (h + noise_floor_mod(xi, 1000003) * 1009) % 2147483648
+    h = noise_mix_state(h)
+    h = noise_mix_state(h)
+    h = noise_mix_state(h)
+    return noise_int_to_float(h) / 2147483648.0
+}
+
+// Hash of a 2D lattice point: Float in [0.0, 1.0).
+action noise_hash2(seed, xi, yi) {
+    var h = noise_floor_mod(seed, 2147483648)
+    h = (h + noise_floor_mod(xi, 1000003) * 1009) % 2147483648
+    h = (h + noise_floor_mod(yi, 1000003) * 9176) % 2147483648
+    h = noise_mix_state(h)
+    h = noise_mix_state(h)
+    h = noise_mix_state(h)
+    return noise_int_to_float(h) / 2147483648.0
+}
+
+// Smoothstep fade 3t^2 - 2t^3 for t in [0, 1]. Helper.
+action noise_smoothstep(t) {
+    var x = t + 0.0
+    return x * x * (3.0 - 2.0 * x)
+}
+
+// Linear interpolation. Helper.
+action noise_lerp(a, b, t) {
+    var x = a + 0.0
+    var y = b + 0.0
+    var k = t + 0.0
+    return x + (y - x) * k
+}
+
+// 1D value noise in [0.0, 1.0). Continuous everywhere, including
+// across integer boundaries and for negative x.
+action noise_value1(seed, x) {
+    var s = seed + 0
+    var v = x + 0.0
+    var xi = noise_floor_to_int(v)
+    var t = v - noise_int_to_float(xi)
+    var u = noise_smoothstep(t)
+    var a = noise_hash1(s, xi)
+    var b = noise_hash1(s, xi + 1)
+    return noise_lerp(a, b, u)
+}
+
+// 2D value noise in [0.0, 1.0), bilinear smoothstep interpolation.
+action noise_value2(seed, x, y) {
+    var s = seed + 0
+    var vx = x + 0.0
+    var vy = y + 0.0
+    var xi = noise_floor_to_int(vx)
+    var yi = noise_floor_to_int(vy)
+    var tx = vx - noise_int_to_float(xi)
+    var ty = vy - noise_int_to_float(yi)
+    var ux = noise_smoothstep(tx)
+    var uy = noise_smoothstep(ty)
+    var a = noise_hash2(s, xi, yi)
+    var b = noise_hash2(s, xi + 1, yi)
+    var c = noise_hash2(s, xi, yi + 1)
+    var d = noise_hash2(s, xi + 1, yi + 1)
+    var top = noise_lerp(a, b, ux)
+    var bottom = noise_lerp(c, d, ux)
+    return noise_lerp(top, bottom, uy)
+}
+
+// Fractal Brownian motion, 1D: octaves in 1..8 (asserted), frequency
+// doubling and amplitude halving per octave, normalized to [0.0, 1.0).
+action noise_fbm1(seed, x, octaves) {
+    var s = seed + 0
+    var v = x + 0.0
+    var n = octaves + 0
+    assert(n >= 1 and n <= 8)
+    var total = 0.0
+    var norm = 0.0
+    var amp = 1.0
+    var freq = 1.0
+    var i = 0
+    while i < n {
+        total = total + amp * noise_value1(s + i * 1013, v * freq)
+        norm = norm + amp
+        amp = amp * 0.5
+        freq = freq * 2.0
+        i = i + 1
+    }
+    return total / norm
+}
+
+// Fractal Brownian motion, 2D. See noise_fbm1.
+action noise_fbm2(seed, x, y, octaves) {
+    var s = seed + 0
+    var vx = x + 0.0
+    var vy = y + 0.0
+    var n = octaves + 0
+    assert(n >= 1 and n <= 8)
+    var total = 0.0
+    var norm = 0.0
+    var amp = 1.0
+    var freq = 1.0
+    var i = 0
+    while i < n {
+        total = total + amp * noise_value2(s + i * 1013, vx * freq, vy * freq)
+        norm = norm + amp
+        amp = amp * 0.5
+        freq = freq * 2.0
+        i = i + 1
+    }
+    return total / norm
+}
+
+// Smoke-test the package and return true.
+action noise_self_check() {
+    var v = noise_value2(42, 1.5, 2.5)
+    assert(v >= 0.0 and v < 1.0)
+    assert(noise_value1(42, 3.0) == noise_hash1(42, 3))
+    var f = noise_fbm2(42, 0.5, 0.5, 4)
+    assert(f >= 0.0 and f < 1.0)
+    assert(noise_floor_to_int(-1.5) == -2)
+    return true
+}

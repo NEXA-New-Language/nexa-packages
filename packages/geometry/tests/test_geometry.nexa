@@ -1,0 +1,174 @@
+// Tests for the geometry package. Run with: nexa test
+import "../src/main.nexa"
+
+assert(geo_self_check())
+
+// Helpers
+assert(geo_abs(0.0) == 0.0)
+assert(geo_abs(2.5) == 2.5)
+assert(geo_min(2.0, 2.0) == 2.0)
+assert(geo_max(-1.0, -5.0) == -1.0)
+assert(geo_sqrt(0.0) == 0.0)
+assert(geo_sqrt(1.0) == 1.0)
+assert(geo_abs(geo_sqrt(2.0) - 1.4142135623730951) <= 0.000000001)
+assert(geo_abs(geo_pi() - 3.141592653589793) <= 0.000000000001)
+
+// Constructors and struct literals
+var origin = geo_point(0.0, 0.0)
+var p34 = geo_point(3.0, 4.0)
+assert(p34.x == 3.0 and p34.y == 4.0)
+var lit = GeoPoint { x: 10.0, y: 20.0 }
+assert(lit.x == 10.0 and lit.y == 20.0)
+assert(geo_rect(1.0, 2.0, 3.0, 4.0).h == 4.0)
+assert(geo_circle(1.0, 2.0, 3.0).cy == 2.0)
+
+// Distances
+assert(geo_distance(origin, p34) == 5.0)
+assert(geo_distance(p34, origin) == 5.0)
+assert(geo_distance(p34, p34) == 0.0)
+assert(geo_distance_squared(origin, p34) == 25.0)
+assert(geo_distance_squared(geo_point(-1.0, -1.0), geo_point(2.0, 3.0)) == 25.0)
+assert(geo_manhattan(origin, geo_point(3.0, -4.0)) == 7.0)
+assert(geo_manhattan(p34, p34) == 0.0)
+assert(geo_manhattan(geo_point(-2.0, 1.0), geo_point(1.0, -3.0)) == 7.0)
+
+// Midpoint and lerp (t not clamped: extrapolation works)
+var mid = geo_midpoint(origin, geo_point(2.0, 4.0))
+assert(mid.x == 1.0 and mid.y == 2.0)
+var mid_neg = geo_midpoint(geo_point(-2.0, -4.0), geo_point(2.0, 4.0))
+assert(mid_neg.x == 0.0 and mid_neg.y == 0.0)
+var l0 = geo_lerp_point(origin, p34, 0.0)
+assert(l0.x == 0.0 and l0.y == 0.0)
+var l1 = geo_lerp_point(origin, p34, 1.0)
+assert(l1.x == 3.0 and l1.y == 4.0)
+var lhalf = geo_lerp_point(origin, geo_point(2.0, 4.0), 0.5)
+assert(lhalf.x == 1.0 and lhalf.y == 2.0)
+var l2 = geo_lerp_point(origin, geo_point(2.0, 4.0), 2.0)
+assert(l2.x == 4.0 and l2.y == 8.0)
+var lneg = geo_lerp_point(origin, geo_point(2.0, 4.0), -1.0)
+assert(lneg.x == -2.0 and lneg.y == -4.0)
+
+// Inputs are not mutated
+assert(origin.x == 0.0 and origin.y == 0.0)
+assert(p34.x == 3.0 and p34.y == 4.0)
+
+// Point in rect: inside, boundary, corner, outside
+var box = geo_rect(0.0, 0.0, 4.0, 2.0)
+assert(geo_point_in_rect(geo_point(2.0, 1.0), box))
+assert(geo_point_in_rect(geo_point(0.0, 1.0), box))
+assert(geo_point_in_rect(geo_point(4.0, 2.0), box))
+assert(!geo_point_in_rect(geo_point(4.5, 1.0), box))
+assert(!geo_point_in_rect(geo_point(2.0, -0.5), box))
+// Negative w/h normalize to the same region
+var flipped = geo_rect(4.0, 2.0, -4.0, -2.0)
+assert(geo_point_in_rect(geo_point(2.0, 1.0), flipped))
+assert(geo_point_in_rect(geo_point(0.0, 0.0), flipped))
+assert(!geo_point_in_rect(geo_point(5.0, 1.0), flipped))
+// Zero-size rect: only its own point is in
+var dot_rect = geo_rect(1.0, 1.0, 0.0, 0.0)
+assert(geo_point_in_rect(geo_point(1.0, 1.0), dot_rect))
+assert(!geo_point_in_rect(geo_point(1.5, 1.0), dot_rect))
+
+// Rect overlap: overlapping, touching edge, touching corner, separated
+assert(geo_rects_overlap(geo_rect(0.0, 0.0, 4.0, 4.0), geo_rect(2.0, 2.0, 4.0, 4.0)))
+assert(geo_rects_overlap(geo_rect(0.0, 0.0, 2.0, 2.0), geo_rect(2.0, 0.0, 2.0, 2.0)))
+assert(geo_rects_overlap(geo_rect(0.0, 0.0, 2.0, 2.0), geo_rect(2.0, 2.0, 2.0, 2.0)))
+assert(!geo_rects_overlap(geo_rect(0.0, 0.0, 2.0, 2.0), geo_rect(3.0, 0.0, 2.0, 2.0)))
+assert(!geo_rects_overlap(geo_rect(0.0, 0.0, 2.0, 2.0), geo_rect(0.0, 3.0, 2.0, 2.0)))
+assert(geo_rects_overlap(box, flipped))
+// One inside the other, and a zero-size rect on the boundary
+assert(geo_rects_overlap(geo_rect(0.0, 0.0, 10.0, 10.0), geo_rect(2.0, 2.0, 1.0, 1.0)))
+assert(geo_rects_overlap(box, geo_rect(4.0, 1.0, 0.0, 0.0)))
+assert(!geo_rects_overlap(box, geo_rect(5.0, 1.0, 0.0, 0.0)))
+
+// Intersection area: partial, contained, touching (0), separated (0)
+assert(geo_rect_intersection_area(geo_rect(0.0, 0.0, 4.0, 4.0), geo_rect(2.0, 2.0, 4.0, 4.0)) == 4.0)
+assert(geo_rect_intersection_area(geo_rect(0.0, 0.0, 10.0, 10.0), geo_rect(2.0, 3.0, 2.0, 2.0)) == 4.0)
+assert(geo_rect_intersection_area(geo_rect(0.0, 0.0, 2.0, 2.0), geo_rect(2.0, 0.0, 2.0, 2.0)) == 0.0)
+assert(geo_rect_intersection_area(geo_rect(0.0, 0.0, 2.0, 2.0), geo_rect(5.0, 5.0, 2.0, 2.0)) == 0.0)
+assert(geo_rect_intersection_area(box, flipped) == 8.0)
+assert(geo_rect_intersection_area(geo_rect(-2.0, -2.0, 4.0, 4.0), geo_rect(0.0, 0.0, 4.0, 4.0)) == 4.0)
+
+// Area / perimeter / center, including negative w/h and zero size
+assert(geo_rect_area(box) == 8.0)
+assert(geo_rect_area(flipped) == 8.0)
+assert(geo_rect_area(dot_rect) == 0.0)
+assert(geo_rect_perimeter(box) == 12.0)
+assert(geo_rect_perimeter(flipped) == 12.0)
+assert(geo_rect_perimeter(geo_rect(0.0, 0.0, 3.0, 0.0)) == 6.0)
+var center = geo_rect_center(box)
+assert(center.x == 2.0 and center.y == 1.0)
+var center_flipped = geo_rect_center(flipped)
+assert(center_flipped.x == 2.0 and center_flipped.y == 1.0)
+var center_neg = geo_rect_center(geo_rect(-4.0, -2.0, 4.0, 2.0))
+assert(center_neg.x == -2.0 and center_neg.y == -1.0)
+
+// Rect contains rect: inside, shared edge, itself, sticking out
+assert(geo_rect_contains_rect(geo_rect(0.0, 0.0, 4.0, 4.0), geo_rect(1.0, 1.0, 2.0, 2.0)))
+assert(geo_rect_contains_rect(geo_rect(0.0, 0.0, 4.0, 4.0), geo_rect(0.0, 1.0, 4.0, 2.0)))
+assert(geo_rect_contains_rect(box, box))
+assert(geo_rect_contains_rect(box, flipped))
+assert(!geo_rect_contains_rect(geo_rect(0.0, 0.0, 4.0, 4.0), geo_rect(3.0, 1.0, 2.0, 2.0)))
+assert(!geo_rect_contains_rect(geo_rect(1.0, 1.0, 2.0, 2.0), geo_rect(0.0, 0.0, 4.0, 4.0)))
+
+// Clamp point to rect: inside unchanged, edge, corner, flipped rect
+var c_in = geo_clamp_point_to_rect(geo_point(2.0, 1.0), box)
+assert(c_in.x == 2.0 and c_in.y == 1.0)
+var c_edge = geo_clamp_point_to_rect(geo_point(10.0, 1.0), box)
+assert(c_edge.x == 4.0 and c_edge.y == 1.0)
+var c_corner = geo_clamp_point_to_rect(geo_point(-3.0, 9.0), box)
+assert(c_corner.x == 0.0 and c_corner.y == 2.0)
+var c_flip = geo_clamp_point_to_rect(geo_point(10.0, -5.0), flipped)
+assert(c_flip.x == 4.0 and c_flip.y == 0.0)
+
+// Point in circle: inside, boundary, outside, zero radius, negative r
+var unit = geo_circle(0.0, 0.0, 5.0)
+assert(geo_point_in_circle(origin, unit))
+assert(geo_point_in_circle(p34, unit))
+assert(!geo_point_in_circle(geo_point(4.0, 4.0), unit))
+assert(geo_point_in_circle(geo_point(1.0, 1.0), geo_circle(1.0, 1.0, 0.0)))
+assert(!geo_point_in_circle(geo_point(1.5, 1.0), geo_circle(1.0, 1.0, 0.0)))
+assert(geo_point_in_circle(p34, geo_circle(0.0, 0.0, -5.0)))
+
+// Circles overlap: overlapping, touching, separated, one inside other
+assert(geo_circles_overlap(geo_circle(0.0, 0.0, 2.0), geo_circle(3.0, 0.0, 2.0)))
+assert(geo_circles_overlap(geo_circle(0.0, 0.0, 1.0), geo_circle(3.0, 0.0, 2.0)))
+assert(!geo_circles_overlap(geo_circle(0.0, 0.0, 1.0), geo_circle(4.0, 0.0, 2.0)))
+assert(geo_circles_overlap(geo_circle(0.0, 0.0, 5.0), geo_circle(1.0, 0.0, 1.0)))
+assert(geo_circles_overlap(geo_circle(1.0, 1.0, 0.0), geo_circle(1.0, 1.0, 0.0)))
+assert(!geo_circles_overlap(geo_circle(0.0, 0.0, 0.0), geo_circle(1.0, 0.0, 0.0)))
+assert(geo_circles_overlap(geo_circle(0.0, 0.0, -1.0), geo_circle(3.0, 0.0, 2.0)))
+
+// Circle area / circumference, zero and negative radius
+assert(geo_abs(geo_circle_area(geo_circle(0.0, 0.0, 1.0)) - 3.141592653589793) <= 0.000000001)
+assert(geo_abs(geo_circle_area(geo_circle(0.0, 0.0, 2.0)) - 12.566370614359172) <= 0.000000001)
+assert(geo_circle_area(geo_circle(0.0, 0.0, 0.0)) == 0.0)
+assert(geo_abs(geo_circle_area(geo_circle(0.0, 0.0, -2.0)) - 12.566370614359172) <= 0.000000001)
+assert(geo_abs(geo_circle_circumference(geo_circle(0.0, 0.0, 1.0)) - 6.283185307179586) <= 0.000000001)
+assert(geo_circle_circumference(geo_circle(0.0, 0.0, 0.0)) == 0.0)
+assert(geo_abs(geo_circle_circumference(geo_circle(0.0, 0.0, -1.0)) - 6.283185307179586) <= 0.000000001)
+
+// Circle contains circle: inside, internally tangent, itself, sticking out
+assert(geo_circle_contains_circle(geo_circle(0.0, 0.0, 5.0), geo_circle(1.0, 0.0, 2.0)))
+assert(geo_circle_contains_circle(geo_circle(0.0, 0.0, 5.0), geo_circle(3.0, 0.0, 2.0)))
+assert(geo_circle_contains_circle(unit, unit))
+assert(!geo_circle_contains_circle(geo_circle(0.0, 0.0, 5.0), geo_circle(4.0, 0.0, 2.0)))
+assert(!geo_circle_contains_circle(geo_circle(0.0, 0.0, 2.0), geo_circle(0.0, 0.0, 5.0)))
+assert(geo_circle_contains_circle(geo_circle(0.0, 0.0, -5.0), geo_circle(3.0, 0.0, -2.0)))
+
+// Rect-circle overlap: center inside, edge touch, corner reach, missed corner
+assert(geo_rect_circle_overlap(box, geo_circle(2.0, 1.0, 0.5)))
+assert(geo_rect_circle_overlap(box, geo_circle(5.0, 1.0, 1.0)))
+assert(!geo_rect_circle_overlap(box, geo_circle(5.5, 1.0, 1.0)))
+// Corner (4, 2) to center (7, 6) is exactly 5 (3-4-5)
+assert(geo_rect_circle_overlap(box, geo_circle(7.0, 6.0, 5.0)))
+assert(!geo_rect_circle_overlap(box, geo_circle(7.0, 6.0, 4.0)))
+// Circle entirely inside rect, rect entirely inside circle
+assert(geo_rect_circle_overlap(geo_rect(0.0, 0.0, 10.0, 10.0), geo_circle(5.0, 5.0, 1.0)))
+assert(geo_rect_circle_overlap(geo_rect(-1.0, -1.0, 2.0, 2.0), geo_circle(0.0, 0.0, 5.0)))
+// Zero-radius circle on the boundary / outside, flipped rect, negative r
+assert(geo_rect_circle_overlap(box, geo_circle(4.0, 1.0, 0.0)))
+assert(!geo_rect_circle_overlap(box, geo_circle(5.0, 1.0, 0.0)))
+assert(geo_rect_circle_overlap(flipped, geo_circle(5.0, 1.0, -1.0)))
+
+print("all geometry tests passed")

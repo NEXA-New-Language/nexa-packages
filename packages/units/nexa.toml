@@ -1,0 +1,18 @@
+[project]
+name = "units"
+version = "0.1.0"
+description = "Unit conversions for NEXA: temperature, length, weight, data size (1024-based), time, speed, volume. All Float."
+authors = []
+
+[language]
+version = "1.1"
+
+[build]
+entry = "src/main.nexa"
+target = "native"
+optimization = "release"
+output = "build"
+
+[dependencies]
+
+[dev-dependencies]

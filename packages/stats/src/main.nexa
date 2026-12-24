@@ -1,0 +1,498 @@
+// stats — descriptive statistics for NEXA, in pure NEXA.
+//
+// Every action is prefixed with `stats_` because imported action names
+// share one global namespace in NEXA. Helpers are prefixed too.
+//
+// Inputs are [Float] (stats_mean_int takes [Int]). An empty array
+// fails an assert instead of returning a made-up value: there is no
+// honest mean of nothing. Input arrays are never mutated — actions
+// that need sorted data sort a copy.
+//
+// There is no sqrt builtin and no Int->Float conversion in NEXA today,
+// so stats_sqrt is Newton's method (same approach as the vec
+// package) and Int values convert via parse_float(to_string(n)),
+// which is exact below 2^53.
+
+// --- helpers ---
+
+action stats_abs(x) {
+    var v = x + 0.0
+    if v < 0.0 {
+        return 0.0 - v
+    }
+    return v
+}
+
+// Square root by Newton's method. Negative input fails an assert.
+action stats_sqrt(x) {
+    var v = x + 0.0
+    assert(v >= 0.0)
+    if v == 0.0 {
+        return 0.0
+    }
+    var guess = 1.0
+    if v > 1.0 {
+        guess = v
+    }
+    var done = false
+    var steps = 0
+    while !done {
+        var next = (guess + v / guess) / 2.0
+        var diff = stats_abs(next - guess)
+        guess = next
+        steps = steps + 1
+        if diff <= guess * 0.00000000000001 {
+            done = true
+        }
+        if steps >= 2000 {
+            done = true
+        }
+    }
+    return guess
+}
+
+// Int as Float. Exact for |n| < 2^53; beyond that the nearest Float
+// is returned (a Float cannot hold those integers exactly anyway).
+action stats_int_to_float(n) {
+    var v = n + 0
+    return parse_float(to_string(v))
+}
+
+// Independent copy of xs (plain assignment would alias).
+action stats_copy(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    var out = [0.0]
+    remove_at(out, 0)
+    var i = 0
+    while i < len(xs) {
+        append(out, xs[i] + 0.0)
+        i = i + 1
+    }
+    return out
+}
+
+// New array sorted ascending (insertion sort, O(n^2)). xs unchanged.
+action stats_sorted(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    var out = stats_copy(xs)
+    var i = 1
+    while i < len(out) {
+        var key = out[i] + 0.0
+        var j = i - 1
+        while j >= 0 and out[j] > key {
+            out[j + 1] = out[j]
+            j = j - 1
+        }
+        out[j + 1] = key
+        i = i + 1
+    }
+    return out
+}
+
+// |a - b| <= eps. For comparing computed Floats in your own checks.
+action stats_close(a, b, eps) {
+    var x = a + 0.0
+    var y = b + 0.0
+    var tolerance = eps + 0.0
+    return stats_abs(x - y) <= tolerance
+}
+
+// Sum of squared deviations from the mean (the shared core of
+// variance / correlation / regression).
+action stats_ss_dev(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    var m = stats_mean(xs)
+    var total = 0.0
+    var i = 0
+    while i < len(xs) {
+        var d = xs[i] + 0.0 - m
+        total = total + d * d
+        i = i + 1
+    }
+    return total
+}
+
+// --- one-variable summaries ---
+
+action stats_sum(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    var total = 0.0
+    var i = 0
+    while i < len(xs) {
+        total = total + xs[i]
+        i = i + 1
+    }
+    return total
+}
+
+action stats_mean(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    return stats_sum(xs) / stats_int_to_float(len(xs))
+}
+
+// Mean of [Int] as Float. Each value converts via
+// parse_float(to_string(n)): exact below 2^53.
+action stats_mean_int(xs) {
+    var pin_xs = 0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    var total = 0.0
+    var i = 0
+    while i < len(xs) {
+        total = total + stats_int_to_float(xs[i] + 0)
+        i = i + 1
+    }
+    return total / stats_int_to_float(len(xs))
+}
+
+action stats_min(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    var best = xs[0] + 0.0
+    var i = 1
+    while i < len(xs) {
+        if xs[i] + 0.0 < best {
+            best = xs[i] + 0.0
+        }
+        i = i + 1
+    }
+    return best
+}
+
+action stats_max(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    var best = xs[0] + 0.0
+    var i = 1
+    while i < len(xs) {
+        if xs[i] + 0.0 > best {
+            best = xs[i] + 0.0
+        }
+        i = i + 1
+    }
+    return best
+}
+
+// max - min.
+action stats_range(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    return stats_max(xs) - stats_min(xs)
+}
+
+// p-th percentile, p clamped to [0, 100], linear interpolation
+// between closest ranks (the numpy default method):
+// rank = p / 100 * (n - 1) over the sorted copy. p=0 is the min,
+// p=100 the max, p=50 the median. xs is not mutated.
+action stats_percentile(xs, p) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    var pct = p + 0.0
+    if pct < 0.0 {
+        pct = 0.0
+    }
+    if pct > 100.0 {
+        pct = 100.0
+    }
+    var sorted = stats_sorted(xs)
+    var n = len(sorted)
+    if n == 1 {
+        return sorted[0] + 0.0
+    }
+    var rank = pct / 100.0 * stats_int_to_float(n - 1)
+    // Floor of rank as an Int index. There is no Float->Int builtin,
+    // so walk up from 0; rank < n keeps this short.
+    var lo = 0
+    while lo < n - 1 and stats_int_to_float(lo + 1) <= rank {
+        lo = lo + 1
+    }
+    if lo >= n - 1 {
+        return sorted[n - 1] + 0.0
+    }
+    var frac = rank - stats_int_to_float(lo)
+    var low_value = sorted[lo] + 0.0
+    var high_value = sorted[lo + 1] + 0.0
+    return low_value + frac * (high_value - low_value)
+}
+
+// Median: the 50th percentile, so it agrees with
+// stats_percentile(xs, 50.0) exactly. Even counts average the two
+// middle values (via the interpolation). xs is not mutated.
+action stats_median(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    return stats_percentile(xs, 50.0)
+}
+
+action stats_q1(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    return stats_percentile(xs, 25.0)
+}
+
+action stats_q3(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    return stats_percentile(xs, 75.0)
+}
+
+// Interquartile range: q3 - q1.
+action stats_iqr(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    return stats_q3(xs) - stats_q1(xs)
+}
+
+// Most frequent value. Ties go to the smaller value. Comparison is
+// exact Float equality, so values that differ by rounding count as
+// different values. O(n^2).
+action stats_mode(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    var best_value = xs[0] + 0.0
+    var best_count = 0
+    var i = 0
+    while i < len(xs) {
+        var candidate = xs[i] + 0.0
+        var count = 0
+        var j = 0
+        while j < len(xs) {
+            if xs[j] + 0.0 == candidate {
+                count = count + 1
+            }
+            j = j + 1
+        }
+        if count > best_count or (count == best_count and candidate < best_value) {
+            best_count = count
+            best_value = candidate
+        }
+        i = i + 1
+    }
+    return best_value
+}
+
+// Population variance (divides by n): use when xs is the whole
+// population you care about.
+action stats_variance(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    return stats_ss_dev(xs) / stats_int_to_float(len(xs))
+}
+
+// Sample variance (divides by n - 1): use when xs is a sample drawn
+// from a larger population. Needs at least 2 values.
+action stats_variance_sample(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) >= 2)
+    return stats_ss_dev(xs) / stats_int_to_float(len(xs) - 1)
+}
+
+// Population standard deviation: sqrt of stats_variance.
+action stats_stddev(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) > 0)
+    return stats_sqrt(stats_variance(xs))
+}
+
+// Sample standard deviation: sqrt of stats_variance_sample.
+action stats_stddev_sample(xs) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    assert(len(xs) >= 2)
+    return stats_sqrt(stats_variance_sample(xs))
+}
+
+// --- two-variable: correlation and simple linear regression ---
+//
+// xs and ys must have the same length. Correlation needs at least 2
+// pairs. Regression accepts 1 pair (slope 0, intercept that y).
+
+// Pearson correlation coefficient, in [-1, 1]. If either side is
+// constant (zero variance) the coefficient is undefined; this
+// returns 0.0 in that case rather than aborting.
+action stats_correlation(xs, ys) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    var pin_ys = 0.0  // element-type pin
+    if len(ys) > 0 {
+        pin_ys = ys[0]
+    }
+    assert(len(xs) == len(ys))
+    assert(len(xs) >= 2)
+    var sxx = stats_ss_dev(xs)
+    var syy = stats_ss_dev(ys)
+    if sxx == 0.0 or syy == 0.0 {
+        return 0.0
+    }
+    var mean_x = stats_mean(xs)
+    var mean_y = stats_mean(ys)
+    var sxy = 0.0
+    var i = 0
+    while i < len(xs) {
+        sxy = sxy + (xs[i] + 0.0 - mean_x) * (ys[i] + 0.0 - mean_y)
+        i = i + 1
+    }
+    return sxy / stats_sqrt(sxx * syy)
+}
+
+// Least-squares slope of ys on xs. If xs is constant (zero variance)
+// there is no slope to fit; this returns 0.0, making the fitted line
+// the constant mean of ys (see stats_regression_intercept).
+action stats_regression_slope(xs, ys) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    var pin_ys = 0.0  // element-type pin
+    if len(ys) > 0 {
+        pin_ys = ys[0]
+    }
+    assert(len(xs) == len(ys))
+    assert(len(xs) >= 1)
+    var sxx = stats_ss_dev(xs)
+    if sxx == 0.0 {
+        return 0.0
+    }
+    var mean_x = stats_mean(xs)
+    var mean_y = stats_mean(ys)
+    var sxy = 0.0
+    var i = 0
+    while i < len(xs) {
+        sxy = sxy + (xs[i] + 0.0 - mean_x) * (ys[i] + 0.0 - mean_y)
+        i = i + 1
+    }
+    return sxy / sxx
+}
+
+// Least-squares intercept: mean(ys) - slope * mean(xs). With constant
+// xs the slope is 0, so this is simply mean(ys).
+action stats_regression_intercept(xs, ys) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    var pin_ys = 0.0  // element-type pin
+    if len(ys) > 0 {
+        pin_ys = ys[0]
+    }
+    assert(len(xs) == len(ys))
+    assert(len(xs) >= 1)
+    return stats_mean(ys) - stats_regression_slope(xs, ys) * stats_mean(xs)
+}
+
+// Fitted y at x from the least-squares line. Extrapolation outside
+// the xs range is allowed and unchecked.
+action stats_predict(xs, ys, x) {
+    var pin_xs = 0.0  // element-type pin
+    if len(xs) > 0 {
+        pin_xs = xs[0]
+    }
+    var pin_ys = 0.0  // element-type pin
+    if len(ys) > 0 {
+        pin_ys = ys[0]
+    }
+    var at = x + 0.0
+    assert(len(xs) == len(ys))
+    assert(len(xs) >= 1)
+    return stats_regression_intercept(xs, ys) + stats_regression_slope(xs, ys) * at
+}
+
+// Smoke-test the package and return true. These literal call sites
+// also pin each action's element type, which is what lets this
+// library pass `nexa check` standalone, before any consumer imports
+// it.
+action stats_self_check() {
+    var eps = 0.000000001
+    assert(stats_close(stats_sum([1.0, 2.0, 3.0]), 6.0, eps))
+    assert(stats_close(stats_mean([1.0, 2.0, 3.0, 4.0]), 2.5, eps))
+    assert(stats_close(stats_mean_int([1, 2, 4]), 2.3333333333333335, eps))
+    assert(stats_min([3.0, -1.0, 2.0]) == -1.0)
+    assert(stats_max([3.0, -1.0, 2.0]) == 3.0)
+    assert(stats_close(stats_range([3.0, -1.0, 2.0]), 4.0, eps))
+    assert(stats_close(stats_median([3.0, 1.0, 2.0]), 2.0, eps))
+    assert(stats_close(stats_median([1.0, 2.0, 3.0, 4.0]), 2.5, eps))
+    assert(stats_mode([2.0, 1.0, 2.0, 1.0, 3.0]) == 1.0)
+    assert(stats_close(stats_variance([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]), 4.0, eps))
+    assert(stats_close(stats_variance_sample([1.0, 2.0, 3.0]), 1.0, eps))
+    assert(stats_close(stats_stddev([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]), 2.0, eps))
+    assert(stats_close(stats_stddev_sample([1.0, 2.0, 3.0]), 1.0, eps))
+    assert(stats_close(stats_percentile([1.0, 2.0, 3.0, 4.0], 25.0), 1.75, eps))
+    assert(stats_close(stats_q1([1.0, 2.0, 3.0, 4.0]), 1.75, eps))
+    assert(stats_close(stats_q3([1.0, 2.0, 3.0, 4.0]), 3.25, eps))
+    assert(stats_close(stats_iqr([1.0, 2.0, 3.0, 4.0]), 1.5, eps))
+    assert(stats_close(stats_correlation([1.0, 2.0, 3.0], [2.0, 4.0, 6.0]), 1.0, eps))
+    assert(stats_close(stats_correlation([1.0, 2.0, 3.0], [6.0, 4.0, 2.0]), -1.0, eps))
+    assert(stats_close(stats_regression_slope([1.0, 2.0, 3.0], [3.0, 5.0, 7.0]), 2.0, eps))
+    assert(stats_close(stats_regression_intercept([1.0, 2.0, 3.0], [3.0, 5.0, 7.0]), 1.0, eps))
+    assert(stats_close(stats_predict([1.0, 2.0, 3.0], [3.0, 5.0, 7.0], 10.0), 21.0, eps))
+    // Helpers, pinned directly as well.
+    assert(stats_abs(-2.5) == 2.5)
+    assert(stats_close(stats_sqrt(9.0), 3.0, eps))
+    assert(stats_sqrt(0.0) == 0.0)
+    assert(stats_int_to_float(-7) == -7.0)
+    var copied = stats_copy([1.5, 2.5])
+    assert(len(copied) == 2 and copied[0] == 1.5 and copied[1] == 2.5)
+    var sorted = stats_sorted([3.0, 1.0, 2.0])
+    assert(sorted[0] == 1.0 and sorted[1] == 2.0 and sorted[2] == 3.0)
+    assert(stats_close(stats_ss_dev([1.0, 2.0, 3.0]), 2.0, eps))
+    return true
+}

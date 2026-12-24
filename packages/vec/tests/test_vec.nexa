@@ -1,0 +1,57 @@
+// Tests for the vec package. Run with: nexa test
+import "../src/main.nexa"
+
+assert(vec_self_check())
+
+var a = vec2_new(3.0, 4.0)
+var b = vec2_new(1.0, 2.0)
+assert(vec2_approx_equal(vec2_add(a, b), vec2_new(4.0, 6.0), 0.000000001))
+assert(vec2_approx_equal(vec2_sub(a, b), vec2_new(2.0, 2.0), 0.000000001))
+assert(vec2_approx_equal(vec2_scale(a, 2.0), vec2_new(6.0, 8.0), 0.000000001))
+assert(vec2_approx_equal(vec2_negate(a), vec2_new(-3.0, -4.0), 0.000000001))
+assert(vec2_dot(a, b) == 11.0)
+assert(vec2_length_squared(a) == 25.0)
+assert(vec2_length(a) == 5.0)
+assert(vec2_length(vec2_new(0.0, 0.0)) == 0.0)
+
+// Inputs are not mutated
+assert(a.x == 3.0 and a.y == 4.0)
+
+// Normalize: unit length, direction kept
+var n = vec2_normalize(a)
+assert(vec_abs(vec2_length(n) - 1.0) <= 0.000000001)
+assert(vec2_approx_equal(n, vec2_new(0.6, 0.8), 0.000000001))
+
+// Distance and lerp (including extrapolation)
+assert(vec2_distance(vec2_new(0.0, 0.0), a) == 5.0)
+assert(vec2_distance(a, a) == 0.0)
+assert(vec2_approx_equal(vec2_lerp(a, b, 0.0), a, 0.000000001))
+assert(vec2_approx_equal(vec2_lerp(a, b, 1.0), b, 0.000000001))
+assert(vec2_approx_equal(vec2_lerp(a, b, 0.5), vec2_new(2.0, 3.0), 0.000000001))
+assert(vec2_approx_equal(vec2_lerp(a, b, 2.0), vec2_new(-1.0, 0.0), 0.000000001))
+
+// Struct literal construction also works, fields are readable
+var p = Vec2 { x: 10.0, y: 20.0 }
+assert(p.x == 10.0 and p.y == 20.0)
+
+// Vec3
+var u = vec3_new(1.0, 0.0, 0.0)
+var v = vec3_new(0.0, 1.0, 0.0)
+var w = vec3_cross(u, v)
+assert(vec3_approx_equal(w, vec3_new(0.0, 0.0, 1.0), 0.000000001))
+assert(vec3_dot(u, v) == 0.0)
+assert(vec3_dot(u, u) == 1.0)
+var c = vec3_new(2.0, 3.0, 6.0)
+assert(vec3_length(c) == 7.0)
+assert(vec3_length_squared(c) == 49.0)
+assert(vec3_approx_equal(vec3_add(c, u), vec3_new(3.0, 3.0, 6.0), 0.000000001))
+assert(vec3_approx_equal(vec3_sub(c, u), vec3_new(1.0, 3.0, 6.0), 0.000000001))
+assert(vec3_approx_equal(vec3_scale(c, 0.5), vec3_new(1.0, 1.5, 3.0), 0.000000001))
+assert(vec3_approx_equal(vec3_negate(c), vec3_new(-2.0, -3.0, -6.0), 0.000000001))
+var nc = vec3_normalize(c)
+assert(vec_abs(vec3_length(nc) - 1.0) <= 0.000000001)
+assert(vec3_distance(vec3_new(0.0, 0.0, 0.0), c) == 7.0)
+assert(vec3_approx_equal(vec3_lerp(u, v, 0.5), vec3_new(0.5, 0.5, 0.0), 0.000000001))
+assert(!vec3_approx_equal(u, v, 0.000000001))
+
+print("all vec tests passed")

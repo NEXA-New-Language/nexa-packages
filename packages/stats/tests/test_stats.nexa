@@ -1,0 +1,110 @@
+// Tests for the stats package. Run with: nexa test
+import "../src/main.nexa"
+
+assert(stats_self_check())
+
+// Float comparisons use a tolerance helper (exact == only where the
+// value is exact by construction, e.g. min/max/mode).
+action test_close(a, b) {
+    var x = a + 0.0
+    var y = b + 0.0
+    var diff = x - y
+    if diff < 0.0 {
+        diff = 0.0 - diff
+    }
+    return diff < 0.000000001
+}
+
+var classic = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
+var four = [1.0, 2.0, 3.0, 4.0]
+
+// sum / mean / min / max / range, incl. negatives and single element
+assert(test_close(stats_sum(classic), 40.0))
+assert(test_close(stats_sum([-1.5, 0.0, 1.5]), 0.0))
+assert(test_close(stats_mean(classic), 5.0))
+assert(test_close(stats_mean([42.0]), 42.0))
+assert(stats_min(classic) == 2.0)
+assert(stats_max(classic) == 9.0)
+assert(stats_min([-3.0, 0.0, -10.0]) == -10.0)
+assert(test_close(stats_range(classic), 7.0))
+assert(test_close(stats_range([5.0]), 0.0))
+
+// mean_int: [Int] in, Float out, negatives included
+assert(test_close(stats_mean_int([1, 2, 3, 4]), 2.5))
+assert(test_close(stats_mean_int([-5, 5]), 0.0))
+assert(test_close(stats_mean_int([7]), 7.0))
+
+// median: odd/even/single, and the input array is NOT mutated
+var shuffled = [3.0, 1.0, 2.0]
+assert(test_close(stats_median(shuffled), 2.0))
+assert(shuffled[0] == 3.0 and shuffled[1] == 1.0 and shuffled[2] == 2.0)
+assert(test_close(stats_median(four), 2.5))
+assert(test_close(stats_median([9.0]), 9.0))
+assert(test_close(stats_median([-4.0, 4.0]), 0.0))
+
+// mode: clear winner, tie goes to the smaller value, all distinct
+assert(stats_mode([1.0, 2.0, 2.0, 3.0]) == 2.0)
+assert(stats_mode([2.0, 1.0, 2.0, 1.0]) == 1.0)
+assert(stats_mode([3.0, 1.0, 2.0]) == 1.0)
+assert(stats_mode([-1.0, -1.0, 5.0]) == -1.0)
+assert(stats_mode([8.0]) == 8.0)
+
+// variance / stddev: population vs sample, constant data
+assert(test_close(stats_variance(classic), 4.0))
+assert(test_close(stats_stddev(classic), 2.0))
+assert(test_close(stats_variance_sample([1.0, 2.0, 3.0]), 1.0))
+assert(test_close(stats_stddev_sample([1.0, 2.0, 3.0]), 1.0))
+assert(test_close(stats_variance([5.0, 5.0, 5.0]), 0.0))
+assert(test_close(stats_stddev([5.0]), 0.0))
+// sample variance of classic: 32 / 7
+assert(test_close(stats_variance_sample(classic), 4.571428571428571))
+
+// percentile: ends, middle = median, interpolation, clamping
+assert(test_close(stats_percentile(four, 0.0), 1.0))
+assert(test_close(stats_percentile(four, 100.0), 4.0))
+assert(test_close(stats_percentile(four, 50.0), stats_median(four)))
+assert(test_close(stats_percentile(four, 25.0), 1.75))
+assert(test_close(stats_percentile(four, 75.0), 3.25))
+assert(test_close(stats_percentile(four, -10.0), 1.0))
+assert(test_close(stats_percentile(four, 250.0), 4.0))
+assert(test_close(stats_percentile([9.0], 90.0), 9.0))
+var shuffled2 = [4.0, 1.0, 3.0, 2.0]
+assert(test_close(stats_percentile(shuffled2, 50.0), 2.5))
+assert(shuffled2[0] == 4.0 and shuffled2[3] == 2.0)
+
+// quartiles / iqr
+assert(test_close(stats_q1(four), 1.75))
+assert(test_close(stats_q3(four), 3.25))
+assert(test_close(stats_iqr(four), 1.5))
+assert(test_close(stats_iqr([5.0, 5.0]), 0.0))
+
+// sqrt helper sanity (Newton): exact squares and an irrational
+assert(test_close(stats_sqrt(16.0), 4.0))
+assert(test_close(stats_sqrt(2.0), 1.4142135623730951))
+assert(stats_sqrt(0.0) == 0.0)
+
+// correlation: perfect, perfect negative, none, constant side
+assert(test_close(stats_correlation([1.0, 2.0, 3.0], [2.0, 4.0, 6.0]), 1.0))
+assert(test_close(stats_correlation([1.0, 2.0, 3.0], [6.0, 4.0, 2.0]), -1.0))
+assert(test_close(stats_correlation([1.0, 2.0, 3.0, 4.0], [1.0, -1.0, -1.0, 1.0]), 0.0))
+assert(stats_correlation([5.0, 5.0, 5.0], [1.0, 2.0, 3.0]) == 0.0)
+assert(stats_correlation([1.0, 2.0, 3.0], [5.0, 5.0, 5.0]) == 0.0)
+// known value: x=[1,2,3,4], y=[2,3,5,4] -> r = 0.8
+assert(test_close(stats_correlation(four, [2.0, 3.0, 5.0, 4.0]), 0.8))
+
+// regression: exact line, noisy data, constant xs, single pair
+assert(test_close(stats_regression_slope([1.0, 2.0, 3.0], [3.0, 5.0, 7.0]), 2.0))
+assert(test_close(stats_regression_intercept([1.0, 2.0, 3.0], [3.0, 5.0, 7.0]), 1.0))
+assert(test_close(stats_predict([1.0, 2.0, 3.0], [3.0, 5.0, 7.0], 10.0), 21.0))
+assert(test_close(stats_predict([1.0, 2.0, 3.0], [3.0, 5.0, 7.0], 0.0), 1.0))
+// x=[1,2,3,4], y=[2,3,5,4]: slope 0.8, intercept 1.5
+assert(test_close(stats_regression_slope(four, [2.0, 3.0, 5.0, 4.0]), 0.8))
+assert(test_close(stats_regression_intercept(four, [2.0, 3.0, 5.0, 4.0]), 1.5))
+assert(test_close(stats_predict(four, [2.0, 3.0, 5.0, 4.0], 5.0), 5.5))
+// constant xs: slope 0, intercept/predict = mean of ys
+assert(stats_regression_slope([5.0, 5.0], [1.0, 3.0]) == 0.0)
+assert(test_close(stats_regression_intercept([5.0, 5.0], [1.0, 3.0]), 2.0))
+assert(test_close(stats_predict([5.0, 5.0], [1.0, 3.0], 99.0), 2.0))
+assert(test_close(stats_predict([5.0], [7.0], 99.0), 7.0))
+
+print("all stats tests passed")
