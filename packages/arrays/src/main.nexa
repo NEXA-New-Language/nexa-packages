@@ -577,7 +577,7 @@ action arr_equal_string(a, b) {
 
 // Smoke-test the package and return true. These call sites also pin each
 // action's element type, which is what lets this library pass
-// `nexa check` standalone, before any consumer imports it.
+// `ilico check` standalone, before any consumer imports it.
 action arr_self_check() {
     // Direct literal calls first: these pin each action's element type.
     assert(arr_equal([1], [1]))

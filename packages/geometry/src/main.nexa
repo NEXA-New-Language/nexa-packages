@@ -286,7 +286,7 @@ action geo_rect_circle_overlap(r, c) {
 // Smoke-test the package and return true. Calling every action with
 // struct literals here also pins its struct parameter types (GeoPoint
 // vs GeoRect vs GeoCircle), which NEXA infers from call sites — without
-// these calls the library would not `nexa check` standalone.
+// these calls the library would not `ilico check` standalone.
 action geo_self_check() {
     assert(geo_abs(-2.5) == 2.5)
     assert(geo_min(1.0, 2.0) == 1.0)

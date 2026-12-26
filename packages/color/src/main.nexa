@@ -216,7 +216,7 @@ action color_approx_equal(a, b, eps) {
 // Smoke-test the package and return true. Calling every action with
 // struct literals here also pins its struct parameter types (Rgb vs
 // Hsl vs Hsv), which NEXA infers from call sites — without these calls
-// the library would not `nexa check` standalone.
+// the library would not `ilico check` standalone.
 action color_self_check() {
     assert(color_abs(color_rgb_to_hsl(Rgb { r: 1.0, g: 0.0, b: 0.0 }).h) <= 0.000000001)
     assert(color_abs(color_rgb_to_hsl(Rgb { r: 1.0, g: 0.0, b: 0.0 }).s - 1.0) <= 0.000000001)

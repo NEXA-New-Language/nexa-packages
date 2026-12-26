@@ -11,7 +11,7 @@ packages.
 ## Usage
 
 ```sh
-nexa add vec
+ilico add vec
 ```
 
 ```nexa
@@ -59,8 +59,8 @@ literals (`3.0`, not `3`) — NEXA has no Int → Float conversion.
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_vec.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_vec.nexa
 ```
 
 Verified against NEXA 1.7.0 (x86_64 Linux, real execution). No dependencies.

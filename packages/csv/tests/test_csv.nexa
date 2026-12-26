@@ -1,4 +1,4 @@
-// Tests for the csv package. Run with: nexa test
+// Tests for the csv package. Run with: ilico test
 import "../src/main.nexa"
 
 assert(csv_self_check())

@@ -291,7 +291,7 @@ action path_reachable(grid) {
 // Smoke-test the package and return true. Calling every action with
 // [String] literals here also pins its grid parameter type, which NEXA
 // infers from call sites — without these calls the library would not
-// `nexa check` standalone.
+// `ilico check` standalone.
 action path_self_check() {
     assert(path_width(["abc", "a"]) == 3)
     assert(path_height(["abc", "a"]) == 2)

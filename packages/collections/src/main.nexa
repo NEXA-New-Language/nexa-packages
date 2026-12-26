@@ -401,7 +401,7 @@ action coll_copy_string(xs) {
 }
 
 // Smoke-test the package and return true. The literal-typed variables
-// also pin each action's element type for standalone `nexa check`.
+// also pin each action's element type for standalone `ilico check`.
 action coll_self_check() {
     var lit = [1]
     lit = stack_push(lit, 2)

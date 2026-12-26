@@ -607,7 +607,7 @@ action cfg_remove(text, section, key) {
 
 // Smoke-test the package and return true. These literal call sites
 // also pin each action's types, which is what lets this library pass
-// `nexa check` standalone, before any consumer imports it.
+// `ilico check` standalone, before any consumer imports it.
 action cfg_self_check() {
     var sample = "# app\nname = nexa\n[window]\nwidth = 800\nheight = 600\n"
     assert(cfg_get(sample, "", "name") == "nexa")

@@ -13,7 +13,7 @@ with your own actions or other packages.
 Add the package to your project, then import it by name:
 
 ```sh
-nexa add math
+ilico add math
 ```
 
 ```nexa
@@ -26,7 +26,7 @@ print(math_sum([1, 2, 3, 4]))  // 10
 print(math_sqrt(2.0))          // 1.4142135623730949
 ```
 
-`nexa add math` records the dependency in your `nexa.toml`; `import math`
+`ilico add math` records the dependency in your `ilico.toml`; `import math`
 pulls in this package's entry file (`src/main.nexa`). There is no
 namespacing syntax — after the import you call the `math_`-prefixed actions
 directly, as above.
@@ -87,7 +87,7 @@ use `math_average_float`.
 `math_self_check()` runs a smoke test over the whole API and returns
 `true`. (Its call sites also pin the array actions' element types, which
 NEXA infers from call sites — that is what lets this library pass
-`nexa check` standalone, before any consumer imports it.)
+`ilico check` standalone, before any consumer imports it.)
 
 ## Failure behavior and honest limits
 
@@ -114,8 +114,8 @@ NEXA infers from call sites — that is what lets this library pass
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_math.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_math.nexa
 ```
 
 Requires NEXA with language version 1.1 (developed and verified against

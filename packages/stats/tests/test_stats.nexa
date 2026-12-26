@@ -1,4 +1,4 @@
-// Tests for the stats package. Run with: nexa test
+// Tests for the stats package. Run with: ilico test
 import "../src/main.nexa"
 
 assert(stats_self_check())

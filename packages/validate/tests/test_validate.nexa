@@ -1,4 +1,4 @@
-// Tests for the validate package. Run with: nexa test
+// Tests for the validate package. Run with: ilico test
 import "../src/main.nexa"
 
 assert(valid_self_check())

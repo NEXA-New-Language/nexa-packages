@@ -192,7 +192,7 @@ action vec3_approx_equal(a, b, eps) {
 // Smoke-test the package and return true. Calling every action with
 // struct literals here also pins its struct parameter types (Vec2 vs
 // Vec3), which NEXA infers from call sites — without these calls the
-// library would not `nexa check` standalone.
+// library would not `ilico check` standalone.
 action vec_self_check() {
     assert(vec2_add(Vec2 { x: 1.0, y: 2.0 }, Vec2 { x: 3.0, y: 4.0 }).x == 4.0)
     assert(vec2_sub(Vec2 { x: 3.0, y: 4.0 }, Vec2 { x: 1.0, y: 2.0 }).y == 2.0)

@@ -1,4 +1,4 @@
-// Tests for the strings package. Run with: nexa test
+// Tests for the strings package. Run with: ilico test
 import "../src/main.nexa"
 
 // str_join

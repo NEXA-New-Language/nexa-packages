@@ -226,7 +226,7 @@ action csv_column(rows, index) {
 
 // Smoke-test the package and return true. These literal call sites
 // also pin each action's parameter types, which is what lets this
-// library pass `nexa check` standalone, before any consumer
+// library pass `ilico check` standalone, before any consumer
 // imports it.
 action csv_self_check() {
     // Direct literal calls first: these pin the [[String]]

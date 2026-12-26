@@ -14,7 +14,7 @@ packages.
 ## Usage
 
 ```sh
-nexa add csv
+ilico add csv
 ```
 
 ```nexa
@@ -91,8 +91,8 @@ Parsing rules worth knowing:
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_csv.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_csv.nexa
 ```
 
 Verified against NEXA 1.8.0 (x86_64 Linux, real execution). No dependencies.

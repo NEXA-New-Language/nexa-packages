@@ -357,7 +357,7 @@ action math_approx_equal(a, b, eps) {
 // Smoke-test the package and return true. Besides being a quick sanity
 // check for users, these call sites pin the array actions' element types
 // ([Int] / [Float]): NEXA infers an array parameter's element type from
-// its call sites, so without them this library would not `nexa check`
+// its call sites, so without them this library would not `ilico check`
 // on its own, before any consumer imports it.
 action math_self_check() {
     assert(math_abs(-3) == 3)

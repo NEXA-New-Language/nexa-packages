@@ -11,7 +11,7 @@ packages.
 ## Usage
 
 ```sh
-nexa add color
+ilico add color
 ```
 
 ```nexa
@@ -58,8 +58,8 @@ Channels are Floats in [0.0, 1.0]; hue is degrees in [0.0, 360.0].
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_color.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_color.nexa
 ```
 
 Verified against NEXA 1.7.0 (x86_64 Linux, real execution). No dependencies.

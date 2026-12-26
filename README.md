@@ -10,7 +10,7 @@ no dependencies of its own. Each one lives in its own folder under
 Add a package to your project by name, then import it:
 
 ```sh
-nexa add csv
+ilico add csv
 ```
 
 ```nexa
@@ -20,13 +20,14 @@ var rows = csv_parse("name,score\nrin,42\n")
 print(rows[1][0])   // rin
 ```
 
-`nexa add` records the dependency in your `nexa.toml`, pointing at
+`ilico add` records the dependency in your `ilico.toml`, pointing at
 this repository and the package's folder inside it
-(`subdir = "packages/csv"`), pinned to an exact commit. That needs a
-NEXA release with `subdir` dependency support; older releases cannot
-read these entries.
+(`subdir = "packages/csv"`), pinned to an exact commit. That needs NEXA v2.0.0 or later (the `ilico` command); older
+releases cannot read these entries — the package manifest is
+`ilico.toml` since v2.0.0 (it was `nexa.toml` before; rename it,
+the old name is not read).
 
-Run `nexa search` to list what is available.
+Run `ilico search` to list what is available.
 
 ## Packages
 

@@ -14,7 +14,7 @@ Int-to-Float conversion, so an `Int` argument does not type-check.
 ## Usage
 
 ```sh
-nexa add units
+ilico add units
 ```
 
 ```nexa
@@ -85,8 +85,8 @@ Every action takes one `Float` and returns one `Float`.
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_units.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_units.nexa
 ```
 
 Verified against NEXA 1.8.0 (x86_64 Linux, real execution). No dependencies.

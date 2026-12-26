@@ -1,4 +1,4 @@
-// Tests for the format package. Run with: nexa test
+// Tests for the format package. Run with: ilico test
 import "../src/main.nexa"
 
 assert(fmt_self_check())

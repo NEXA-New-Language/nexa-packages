@@ -365,7 +365,7 @@ action fmt_signed(n) {
 
 // Smoke-test the package and return true. These literal call sites
 // also pin each action's parameter types, which is what lets this
-// library pass `nexa check` standalone, before any consumer
+// library pass `ilico check` standalone, before any consumer
 // imports it.
 action fmt_self_check() {
     assert(fmt_int(1234567) == "1,234,567")

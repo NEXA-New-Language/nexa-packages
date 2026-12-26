@@ -13,7 +13,7 @@ packages.
 ## Usage
 
 ```sh
-nexa add stats
+ilico add stats
 ```
 
 ```nexa
@@ -83,8 +83,8 @@ default), so p=0 is the min, p=100 is the max, and p=50 is exactly
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_stats.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_stats.nexa
 ```
 
 Verified against NEXA 1.8.0 (x86_64 Linux, real execution). No dependencies.

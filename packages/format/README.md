@@ -14,7 +14,7 @@ packages.
 ## Usage
 
 ```sh
-nexa add format
+ilico add format
 ```
 
 ```nexa
@@ -87,8 +87,8 @@ to `1.0` of the next (`1048575` → `"1.0 MB"`). `fmt_pad_zero` clamps
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_format.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_format.nexa
 ```
 
 Verified against NEXA 1.8.0 (x86_64 Linux, real execution). No dependencies.

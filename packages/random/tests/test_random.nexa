@@ -1,4 +1,4 @@
-// Tests for the random package. Run with: nexa test
+// Tests for the random package. Run with: ilico test
 import "../src/main.nexa"
 
 assert(rand_self_check())

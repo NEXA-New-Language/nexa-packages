@@ -12,7 +12,7 @@ packages.
 ## Usage
 
 ```sh
-nexa add geometry
+ilico add geometry
 ```
 
 ```nexa
@@ -90,8 +90,8 @@ Operations return new structs and never mutate their inputs.
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_geometry.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_geometry.nexa
 ```
 
 Verified against NEXA 1.8.0 (x86_64 Linux, real execution). No dependencies.

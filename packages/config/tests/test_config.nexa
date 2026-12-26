@@ -1,4 +1,4 @@
-// Tests for the config package. Run with: nexa test
+// Tests for the config package. Run with: ilico test
 import "../src/main.nexa"
 
 assert(cfg_self_check())

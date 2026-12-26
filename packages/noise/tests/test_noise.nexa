@@ -1,4 +1,4 @@
-// Tests for the noise package. Run with: nexa test
+// Tests for the noise package. Run with: ilico test
 import "../src/main.nexa"
 
 assert(noise_self_check())

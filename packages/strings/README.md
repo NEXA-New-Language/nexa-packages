@@ -14,7 +14,7 @@ with `str_`, because imported action names share one global namespace.
 Add the package to your project:
 
 ```sh
-nexa add strings
+ilico add strings
 ```
 
 Then import it and call the `str_` actions:
@@ -94,7 +94,7 @@ jumps over
 ## Tests
 
 ```sh
-nexa test
+ilico test
 ```
 
 ## License

@@ -17,7 +17,7 @@ checked.
 ## Usage
 
 ```sh
-nexa add validate
+ilico add validate
 ```
 
 ```nexa
@@ -103,8 +103,8 @@ actions directly, as above.
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_validate.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_validate.nexa
 ```
 
 Verified against NEXA 1.8.0 (x86_64 Linux, real execution). No dependencies.

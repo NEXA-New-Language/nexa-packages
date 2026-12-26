@@ -1,4 +1,4 @@
-// Tests for the collections package. Run with: nexa test
+// Tests for the collections package. Run with: ilico test
 import "../src/main.nexa"
 
 assert(coll_self_check())

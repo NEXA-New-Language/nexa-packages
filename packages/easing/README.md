@@ -11,7 +11,7 @@ packages.
 ## Usage
 
 ```sh
-nexa add easing
+ilico add easing
 ```
 
 ```nexa
@@ -54,8 +54,8 @@ Helpers: `ease_clamp01(t)`, `ease_cos_approx(x)` for x in [0, pi],
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_easing.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_easing.nexa
 ```
 
 Verified against NEXA 1.7.0 (x86_64 Linux, real execution). No dependencies.

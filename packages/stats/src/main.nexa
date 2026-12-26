@@ -458,7 +458,7 @@ action stats_predict(xs, ys, x) {
 
 // Smoke-test the package and return true. These literal call sites
 // also pin each action's element type, which is what lets this
-// library pass `nexa check` standalone, before any consumer imports
+// library pass `ilico check` standalone, before any consumer imports
 // it.
 action stats_self_check() {
     var eps = 0.000000001

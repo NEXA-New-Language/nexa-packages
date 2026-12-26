@@ -1,4 +1,4 @@
-// Tests for the arrays package. Run with: nexa test
+// Tests for the arrays package. Run with: ilico test
 import "../src/main.nexa"
 
 assert(arr_self_check())

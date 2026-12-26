@@ -11,7 +11,7 @@ packages.
 ## Usage
 
 ```sh
-nexa add collections
+ilico add collections
 ```
 
 ```nexa
@@ -70,8 +70,8 @@ the removed element — read the value with `stack_peek` /
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_collections.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_collections.nexa
 ```
 
 Verified against NEXA 1.7.0 (x86_64 Linux, real execution). No dependencies.

@@ -12,7 +12,7 @@ packages.
 ## Usage
 
 ```sh
-nexa add pathfind
+ilico add pathfind
 ```
 
 ```nexa
@@ -90,8 +90,8 @@ point `i` is `path[i * 2]`, `path[i * 2 + 1]`.
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_pathfind.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_pathfind.nexa
 ```
 
 Verified against NEXA 1.8.0 (x86_64 Linux, real execution). No dependencies.

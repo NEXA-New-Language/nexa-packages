@@ -1,4 +1,4 @@
-// Tests for the geometry package. Run with: nexa test
+// Tests for the geometry package. Run with: ilico test
 import "../src/main.nexa"
 
 assert(geo_self_check())

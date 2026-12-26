@@ -12,7 +12,7 @@ packages.
 ## Usage
 
 ```sh
-nexa add arrays
+ilico add arrays
 ```
 
 ```nexa
@@ -66,8 +66,8 @@ duplicated here.
 ## Development
 
 ```sh
-nexa check   # type/syntax check of the library itself
-nexa test    # assert-based tests in tests/test_arrays.nexa
+ilico check   # type/syntax check of the library itself
+ilico test    # assert-based tests in tests/test_arrays.nexa
 ```
 
 Verified against NEXA 1.7.0 (x86_64 Linux, real execution). No dependencies.

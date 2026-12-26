@@ -1,4 +1,4 @@
-// Tests for the color package. Run with: nexa test
+// Tests for the color package. Run with: ilico test
 import "../src/main.nexa"
 
 assert(color_self_check())
